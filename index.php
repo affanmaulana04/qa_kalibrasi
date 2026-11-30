@@ -24,7 +24,7 @@
                     <form action="cek_login.php" method="POST" id="loginForm" autocomplete="on">
                         <div class="form-group">
                             <label for="exampleInputEmail1" style="font-weight: bold; color: #555;">User ID</label>
-                            <input type="text" name="userid" class="form-control" placeholder="Enter User ID" required value="<?php echo (isset($_COOKIE['userid'])) ? $_COOKIE['userid']:'' ?>">
+                            <input type="text" name="userid" class="form-control" placeholder="Enter User PRN" required value="<?php echo (isset($_COOKIE['userid'])) ? $_COOKIE['userid']:'' ?>">
                         </div>
                         <div class="form-group">
                             <label for="exampleInputPassword1" style="font-weight: bold; color: #555;">Password</label>

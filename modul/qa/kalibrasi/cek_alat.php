@@ -408,6 +408,11 @@ $q_seksi = mysqli_query($konek, "SELECT * FROM qa_seksi_master WHERE " . qaSeksi
                                     <span id="error-msg" class="text-danger" style="display:none; text-align:left; margin-top:8px;"><i class="fa fa-exclamation-circle"></i> Nomor alat wajib diisi!</span>
                                 </div>
                                     <div class="form-group" style="margin-top: 20px; margin-bottom: 0;"><button type="button" id="btn-cek" class="btn btn-validasi btn-block">Cek Alat</button></div>
+                                    <div class="form-group" style="margin-top: 10px; margin-bottom: 0;">
+                                        <button type="button" id="btn-ganti-alat" class="btn btn-default btn-block" title="Tutup alat dan kosongkan isian yang belum disimpan untuk mencari nomor lain">
+                                            <i class="fa fa-refresh"></i> Ganti Nomor Alat
+                                        </button>
+                                    </div>
                                 </form>
                             </div>
                             <div class="col-md-6 flex-col-center" id="visual-alat-panel" style="padding-left: 30px; text-align: center;">
@@ -548,6 +553,11 @@ $q_seksi = mysqli_query($konek, "SELECT * FROM qa_seksi_master WHERE " . qaSeksi
                                 <div class="form-group col-sm-12"><label for="qa_foto_visual">Foto bukti kerusakan (maksimal 3, JPG/PNG/WebP, maksimal 5 MB per foto) *</label><input type="file" id="qa_foto_visual" class="form-control" accept="image/jpeg,image/png,image/webp" multiple><div id="qa-foto-visual-preview" class="qa-visual-grid" style="margin-top:10px;"></div></div>
                             </div>
                             <div class="row qa-visual-evidence" id="qa-external-evidence" style="display:none;">
+                                <div class="col-sm-12" id="qa-ae-fields" style="display:none;">
+                                    <div class="row">
+                                        <div class="form-group col-md-6"><label for="qa_ae_badan">Badan yang Kalibrasi *</label><input id="qa_ae_badan" class="form-control" maxlength="250"></div>
+                                    </div>
+                                </div>
                                 <div class="col-sm-12"><div class="alert alert-info">Kalibrasi dilakukan vendor. Unggah sertifikatnya; keputusan akhir tetap diisi oleh QA.</div></div>
                                 <div class="form-group col-sm-12"><label for="qa_sertifikat_vendor">Sertifikat vendor (1 file PDF/JPG/PNG, maksimal 10 MB) *</label><input type="file" id="qa_sertifikat_vendor" class="form-control" accept="application/pdf,image/jpeg,image/png"><div id="qa-sertifikat-preview" style="margin-top:10px;"></div></div>
                             </div>
@@ -601,6 +611,8 @@ $q_seksi = mysqli_query($konek, "SELECT * FROM qa_seksi_master WHERE " . qaSeksi
                                         <option value="AB">Format AB - Electric Driver</option>
                                         <option value="AC">Format AC - Tang Ampere digital</option>
                                         <option value="AD">Format AD - Barrel Temperature</option>
+                                        <option value="AE">Format AE - Kalibrasi External</option>
+                                        <option value="AF">Format AF - Penggaris Siku</option>
                                     </select>
                                     <button type="button" id="btn-lanjut-format" class="btn btn-warning btn-block" style="margin-top:15px; font-weight:bold; font-size: 16px; height: 50px;">Lanjut Registrasi <i class="fa fa-arrow-right"></i></button>
                                 </div>
@@ -805,6 +817,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                 </div>
             </div>
         </div>
+        <script src="../../../js/qa_required.js"></script>
+        <script src="../../../js/qa_format_af.js"></script>
         <script src="../../../js/jquery.js"></script>
         <script src="../../../js/bootstrap.min.js"></script>
         <script src="../../../js/bootstrap-dialog.js"></script>
@@ -2111,6 +2125,11 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                     }
 
                     function qaRenderRegTable(format, presetRows) {
+                        if (format === 'AE') {
+                            $('#tabel_reg_standar thead, #body_reg_standar').empty();
+                            $('#container_btn_bagian, #btn_add_reg_row').hide();
+                            return;
+                        }
                         const sc = qaRegSchema(format);
                         let rows = (presetRows && presetRows.length) ? presetRows : sc.rows;
                         if (format === 'AC' || format === 'AD') {
@@ -2408,6 +2427,55 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         }
                     }
 
+                    let qaEditablePoints = [];
+                    function qaStd(value, key, point) {
+                        const index = qaEditablePoints.indexOf(point);
+                        return '<input type="text" class="form-control qa-update-field qa-standard-input"' +
+                            ' data-key="' + qaEsc(key) + '" data-standard-index="' + index + '"' +
+                            ' aria-label="' + qaEsc(key.replace(/_/g, ' ')) + '"' +
+                            ' value="' + qaEsc(value == null ? '' : value) + '">';
+                    }
+                    function qaHStdFields(point, dimension) {
+                        const prefix = 'tol_' + dimension;
+                        if (point[prefix + '_lower'] !== undefined || point[prefix + '_upper'] !== undefined) {
+                            return qaStd(point[prefix + '_lower'], prefix + '_lower', point) +
+                                qaStd(point[prefix + '_upper'], prefix + '_upper', point);
+                        }
+                        return qaStd(point[prefix], prefix, point);
+                    }
+                    function qaSyncEditableStandards() {
+                        $('#tabel_input_kalibrasi .qa-standard-input').each(function() {
+                            const index = Number($(this).attr('data-standard-index'));
+                            const key = $(this).attr('data-key');
+                            if (qaEditablePoints[index] && key) {
+                                qaEditablePoints[index][key] = $(this).val();
+                            }
+                        });
+                        if (currentAlatData) {
+                            currentAlatData.titik_standar_json = JSON.stringify(qaEditablePoints);
+                        }
+                    }
+                    $(document).on('change.qaEditableStandards', '#tabel_input_kalibrasi .qa-standard-input', function() {
+                        qaSyncEditableStandards();
+                        const table = $('#tabel_input_kalibrasi');
+                        const values = table.find('.qa-update-field:not(.qa-standard-input)').map(function() {
+                            return {value: $(this).val()};
+                        }).get();
+                        const format = String($('#qa_format_alat').val() || '').toUpperCase();
+                        const manualStatus = $('#qa_status_final').val();
+                        qaRenderUpdateTable(format, qaEditablePoints);
+                        const actuals = table.find('.qa-update-field:not(.qa-standard-input)');
+                        actuals.each(function(index) {
+                            if (values[index]) $(this).val(values[index].value);
+                        });
+                        if (['RUSAK', 'RUSAK VISUAL', 'DISCONTINUE', 'DITARIK TECHNICAL'].includes(manualStatus)) {
+                            $('#qa_status_final').val(manualStatus);
+                        }
+                        actuals.filter(function() {
+                            return $(this).val() !== '';
+                        }).trigger('input').trigger('change');
+                    });
+
                     function qaReadonly(value, extra) {
                         return '<input type="text" class="form-control qa-readonly" readonly value="' + qaEsc(value) + '"' + (extra || '') + '>';
                     }
@@ -2459,6 +2527,10 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
 
                     function qaRenderUpdateTable(format, points) {
                         qaApplyUpdateMetaVisibility(format);
+                        if (format === 'AE') {
+                            $('#tabel_input_kalibrasi thead, #tabel_input_kalibrasi tbody').empty();
+                            return;
+                        }
                         const $th = $('#tabel_input_kalibrasi thead'),
                             $tb = $('#tabel_input_kalibrasi tbody');
                         let head = '',
@@ -3242,8 +3314,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             BootstrapDialog.alert('<b>Gagal!</b> Header/Footer wajib diisi lengkap.');
                             return;
                         }
-                        const arr = qaCollectReg(format);
-                        if (!arr.length) {
+                        const arr = format === 'AE' ? [] : qaCollectReg(format);
+                        if (format !== 'AE' && !arr.length) {
                             BootstrapDialog.alert('Minimal ada satu konfigurasi standar untuk Format ' + format + '.');
                             return;
                         }
@@ -3386,7 +3458,13 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
 
                     // Ganti handler simpan QA agar memakai result schema A-R + snapshot.
                     function qaToggleVisualRusak() {
-                        const visual = $('#qa_status_final').val() === 'RUSAK VISUAL';
+                        const ae = $('#qa_format_alat').val() === 'AE';
+                        if (ae) $('#qa_pelaksana_kalibrasi').val('EXTERNAL');
+                        $('#qa_pelaksana_kalibrasi').prop('disabled', ae);
+                        $('#qa_status_final option[value="RUSAK VISUAL"]').prop('disabled', ae);
+                        $('#qa-ae-fields').toggle(ae);
+                        $('#qa_sertifikat_vendor').attr('accept', ae ? 'application/pdf' : 'application/pdf,image/jpeg,image/png');
+                        const visual = !ae && $('#qa_status_final').val() === 'RUSAK VISUAL';
                         const external = !visual && $('#qa_pelaksana_kalibrasi').val() === 'EXTERNAL';
                         $('#form-update-kalibrasi').toggleClass('qa-visual-mode', visual || external);
                         $('#qa-visual-evidence').toggle(visual);
@@ -3502,9 +3580,11 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         $('#qaVisualZoomImage').removeAttr('src');
                     });
                     $('#btn-simpan-qa').off('click').on('click', function() {
+                        if (!qaValidateMandatory('#form-update-kalibrasi')) return;
                         const format = String($('#qa_format_alat').val() || 'A').toUpperCase();
                         const visualRusak = $('#qa_status_final').val() === 'RUSAK VISUAL';
                         const externalCertificate = !visualRusak && $('#qa_pelaksana_kalibrasi').val() === 'EXTERNAL';
+                        if (!visualRusak && !externalCertificate) qaSyncEditableStandards();
                         const rows = (visualRusak || externalCertificate) ? [] : qaCollectUpdate(format);
                         if (!visualRusak && !externalCertificate && !qaValidateUpdate(format, rows)) {
                             BootstrapDialog.alert('Lengkapi hasil pengukuran sesuai Format ' + format + '.');
@@ -3544,6 +3624,10 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             BootstrapDialog.alert('Setiap foto harus JPG, PNG, atau WebP dengan ukuran maksimal 5 MB.');
                             return;
                         }
+                        if (format === 'AE' && (!$('#qa_ae_badan').val().trim() || !certificate || certificate.type !== 'application/pdf')) {
+                            BootstrapDialog.alert('Isi badan yang melakukan kalibrasi dan unggah satu PDF.');
+                            return;
+                        }
                         const jsonHasil = JSON.stringify(rows);
                         $('#qa_hasil_json').val(jsonHasil);
                         const send = function() {
@@ -3553,9 +3637,11 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 no_part: $('#qa_nomor_alat').val(),
                                 status_qa: statusQA,
                                 jenis_laporan: jenisLaporan,
+                                badan_kalibrasi: $('#qa_ae_badan').val(),
                                 pelaksana_kalibrasi: visualRusak ? '' : pelaksanaKalibrasi,
                                 kode_warna: $('#qa_kode_warna').val() || '',
                                 hasil_json: jsonHasil,
+                                titik_standar_json: (visualRusak || externalCertificate) ? '' : currentAlatData.titik_standar_json,
                                 format_laporan: format,
                                 nama_part: $('#qa_nama_alat').val(),
                                 type: $('#qa_type').val(),
@@ -3589,6 +3675,10 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                     if (res.status === 'success') {
                                         const cetak = qaBuildPrintData(format, rows, res, statusQA);
                                         if (visualRusak) cetak.visual_rusak = true;
+                                        if (format === 'AE') {
+                                            cetak.tanggal_periksa = res.tanggal_periksa;
+                                            cetak.sertifikat_url = 'proses_qa.php?action=sertifikat_external&raw=1&pengecekan_id=' + encodeURIComponent(res.pengecekan_id);
+                                        }
                                         sessionStorage.setItem('cetak_data', JSON.stringify(cetak));
                                         BootstrapDialog.confirm({
                                             title: 'SUKSES!',
@@ -3654,6 +3744,41 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 message: xhr.responseText || 'Request gagal.'
                             });
                         });
+                    });
+
+                    $('#btn-ganti-alat').on('click', function() {
+                        if ($('#btn-cek, #btn-simpan-qa, #btn-simpan-alat').is(':disabled')) {
+                            return;
+                        }
+                        currentAlatData = null;
+                        currentAlatHistory = [];
+                        qaEditablePoints = [];
+                        window.qaMigrationStandard = null;
+                        qaVisualFiles = [];
+                        qaSyncVisualFiles();
+                        qaRenderVisualPreviews();
+                        qaClearCertificate();
+                        $('.hidden-form-section').stop(true, true).hide();
+                        $('#form-update-kalibrasi').removeClass('qa-readonly qa-visual-mode');
+                        $('#qa-archive-banner, #btnRestoreArchived, #qa-mig-info').remove();
+                        $('#qa-visual-gallery').empty().hide();
+                        $('#qa-detail-actions').empty().show();
+                        $('#tabel-gabungan tbody').empty();
+                        $('#tabel_input_kalibrasi').empty();
+                        $('#qa_nomor_alat, #qa_format_alat, #qa_status_final, #qa_pelaksana_kalibrasi, #qa_keterangan').val('');
+                        $('#qa_pelaksana_kalibrasi, #qa_status_final option[value="RUSAK VISUAL"]').prop('disabled', false);
+                        $('#qa-visual-evidence, #qa-external-evidence').hide();
+                        $('#reg_nomor_alat, #reg_foto_alat').val('');
+                        $('#btn-batal-foto').hide();
+                        $('#group-input').removeClass('has-error');
+                        $('#error-msg').stop(true, true).hide();
+                        setVisualAlat('');
+                        $('#nomor_alat').prop({disabled: false, readOnly: false}).val('').focus();
+                        var cleanUrl = new URL(window.location.href);
+                        if (cleanUrl.searchParams.has('no_alat')) {
+                            cleanUrl.searchParams.delete('no_alat');
+                            window.history.replaceState(null, '', cleanUrl.toString());
+                        }
                     });
 
                     // Agar alat Bad bisa langsung masuk flow registrasi unit baru.
@@ -4119,6 +4244,13 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 ]);
                             case 'AD':
                                 return n(['display', 'setting', 'alat_std'], ['Display', 'Setting (SV)', 'Alat STD (PV)'], [{display: '', setting: '', alat_std: ''}]);
+                            case 'AF':
+                                return n(['bagian', 'standar'], ['Bagian', 'Standar'], [
+                                    {bagian: 'PENGGARIS', standar: ''},
+                                    {bagian: 'PENGGARIS', standar: ''},
+                                    {bagian: 'PENGGARIS', standar: ''},
+                                    {bagian: 'SIKU', standar: ''}
+                                ]);
                                 // FORMAT V V1 - BAGIAN DROPDOWN + STANDAR MASTER; HASIL DIISI SAAT UPDATE
                             case 'V':
                                 return n(['bagian', 'standar'], ['Bagian', 'Standar'], [{
@@ -4197,6 +4329,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                     function qaRegVisibility(format) {
                         format = String(format || '').toUpperCase();
 
+                        $('#body_reg_standar').closest('.table-responsive').toggle(format !== 'AE');
                         // Default Show all
                         ['#reg_type', '#reg_spesifikasi', '#reg_resolusi', '#reg_metode', '#reg_standar_uji', '#reg_toleransi', '#reg_satuan', '#reg_trace'].forEach(x => qaCommonGroup(x).show());
 
@@ -4206,6 +4339,13 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         if (!['A', 'B', 'C', 'D', 'E', 'G', 'K', 'L', 'M', 'N', 'S', 'T', 'U', 'V', 'W', 'X', 'Z', 'AA', 'AB'].includes(format)) qaCommonGroup('#reg_toleransi').hide();
                         if (!['B', 'C', 'E', 'F', 'G', 'L', 'M', 'N', 'O', 'U', 'V', 'X', 'S', 'Z', 'AA', 'AB'].includes(format)) qaCommonGroup('#reg_satuan').hide();
                         if (format === 'Y') qaCommonGroup('#reg_toleransi').hide();
+                        if (format === 'AF') {
+                            ['#reg_resolusi', '#reg_toleransi', '#reg_satuan'].forEach(x => qaCommonGroup(x).show());
+                        }
+                        if (format === 'AE') {
+                            qaCommonGroup('#reg_resolusi').show();
+                            ['#reg_metode', '#reg_standar_uji', '#reg_trace', '#reg_toleransi'].forEach(x => qaCommonGroup(x).hide());
+                        }
 
                         const hiddenBase = {
                             I: ['#reg_spesifikasi'],
@@ -4247,7 +4387,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         // FORMAT W UPDATE V3 - TAMPILKAN RESOLUSI + STANDAR TOLERANSI AGAR SNAPSHOT PRINT TERISI
                         if (!['C', 'D', 'E', 'F', 'G', 'K', 'L', 'M', 'N', 'R', 'U', 'V', 'W', 'X', 'Y', 'S', 'Z', 'AA', 'AB'].includes(format)) qaCommonGroup('#qa_resolusi').hide();
                         if (!['A', 'B', 'C', 'D', 'E', 'F', 'G', 'K', 'L', 'M', 'N', 'S', 'T', 'W', 'X', 'Z', 'AA', 'AB'].includes(format)) qaCommonGroup('#qa_toleransi').hide();
-                        $('#qa_toleransi').prop('readonly', ['AA', 'AB'].includes(format)).css('background', ['AA', 'AB'].includes(format) ? '#f1f3f5' : '');
+                        $('#qa_toleransi').prop('readonly', false).css('background', '');
                         if (format === 'F') {
                             $('.qa-tol-label-normal, .qa-tol-group-normal').hide();
                             $('.qa-tol-group-f').show();
@@ -4319,11 +4459,41 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                     const qaRenderRegTableACAD = qaRenderRegTable;
                     qaRenderRegTable = function(format, presetRows) {
                         format = String(format || '').toUpperCase();
+                        if (format === 'AF') {
+                            qaRegVisibility(format);
+                            const rows = presetRows && presetRows.length ? presetRows : qaRegSchema(format).rows;
+                            $('#tabel_reg_standar thead').empty();
+                            let html = '';
+                            ['PENGGARIS', 'SIKU'].forEach(part => {
+                                const unit = part === 'SIKU' ? ' (derajat)' : '<span class="qa-af-reg-unit"></span>';
+                                html += '<tr class="active"><th colspan="2" class="text-center">' + part + '</th></tr><tr><th width="10%">NO</th><th>STANDAR' + unit + '</th></tr>';
+                                rows.filter(p => p.bagian === part).forEach((p, i) => {
+                                    html += '<tr><td class="text-center">' + (i + 1) + '<input type="hidden" class="qa-reg-field" data-key="bagian" value="' + part + '"></td>' +
+                                        '<td><input class="form-control qa-reg-field" data-key="standar" value="' + qaEsc(p.standar ?? '') + '"' +
+                                        (part === 'SIKU' ? ' placeholder="Contoh: 90 atau 90°00′"' : ' inputmode="decimal"') + '></td></tr>';
+                                });
+                            });
+                            $('#body_reg_standar').html(html);
+                            const updateAFUnit = function() {
+                                const unit = String($('#reg_satuan').val() || '').trim();
+                                $('#body_reg_standar .qa-af-reg-unit').text(unit ? ' (' + unit + ')' : '');
+                            };
+                            $('#reg_satuan').off('input.qaAFUnit change.qaAFUnit').on('input.qaAFUnit change.qaAFUnit', updateAFUnit);
+                            updateAFUnit();
+                            $('#tabel_reg_standar').data('qa-format', format);
+                            $('#container_btn_bagian, #btn_add_reg_row').hide();
+                            return;
+                        }
                         if (format === 'AC' || format === 'AD') {
                             qaRegVisibility(format);
                             return qaRenderRegTableACAD(format, presetRows);
                         }
                         qaRegVisibility(format);
+                        if (format === 'AE') {
+                            $('#tabel_reg_standar thead, #body_reg_standar').empty();
+                            $('#container_btn_bagian, #btn_add_reg_row').hide();
+                            return;
+                        }
                         const sc = qaRegSchema(format);
                         let rows = (presetRows && presetRows.length) ? presetRows : sc.rows;
                         if (format === 'AA') {
@@ -5421,6 +5591,9 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         $('#qa_pelaksana_kalibrasi').val('');
                         $('#qa_petugas').val('<?php echo addslashes($nama_petugas); ?>');
                         $('#qa_format_alat').val(format);
+                        $('#qa_ae_badan').val('');
+                        $('#qa_pelaksana_kalibrasi').prop('disabled', format === 'AE');
+                        if (format === 'AE') $('#qa_pelaksana_kalibrasi').val('EXTERNAL');
                         qaApplyUpdateMetaVisibility(format);
                         $('#qa_no_laporan').val('');
                         $('#qa_resolusi_value').val(get('resolusi', ''));
@@ -5451,6 +5624,14 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             }];
                         }
 
+                        const latestStandardRecord = history && history.length ? qaStoredHistory(history[0]) : {};
+                        const latestStandardJson = latestStandardRecord.header?.titik_standar_json || latestStandardRecord.titik_standar_json;
+                        if (latestStandardJson) {
+                            const latestPoints = qaJ(latestStandardJson, null);
+                            if (Array.isArray(latestPoints) && latestPoints.length) {
+                                alat.titik_standar_json = JSON.stringify(latestPoints);
+                            }
+                        }
                         let renderPoints = qaStandardPoints(alat);
 
                         if (
@@ -5513,9 +5694,11 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         );
 
                         $('#qa_status_final').val('');
+                        qaToggleVisualRusak();
+                        if (format === 'AE') $('#qa_jenis_laporan').val('kalibrasi');
 
                         $('#qa_hasil_json').val('');
-                        if (format === 'X') $('#qa_jenis_laporan').val('kalibrasi');
+                        if (format === 'X' || format === 'AF') $('#qa_jenis_laporan').val('kalibrasi');
                         if (['Y', 'S', 'Z', 'AA', 'AB', 'AC', 'AD'].includes(format)) $('#qa_jenis_laporan').val('periksa');
 
                         $('.qa-update-field')
@@ -5525,12 +5708,54 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
 
                     qaRenderUpdateTable = function(format, points) {
                         format = String(format || 'A').toUpperCase();
+                        $('#qa_toleransi').off('input.qaAF change.qaAF');
                         qaApplyUpdateMetaVisibility(format);
+                        if (format === 'AE') {
+                            $('#tabel_input_kalibrasi thead, #tabel_input_kalibrasi tbody').empty();
+                            return;
+                        }
                         const $th = $('#tabel_input_kalibrasi thead'),
                             $tb = $('#tabel_input_kalibrasi tbody');
                         let h = '',
                             b = '';
                         points = Array.isArray(points) ? points : [];
+                        qaEditablePoints = points;
+                        if (format === 'AF') {
+                            ['#qa_resolusi', '#qa_toleransi', '#qa_ketidakpastian', '#qa_confidence'].forEach(x => qaCommonGroup(x).show());
+                            $th.empty();
+                            let html = '';
+                            const unit = String(currentAlatData?.satuan || '').trim();
+                            ['PENGGARIS', 'SIKU'].forEach(part => {
+                                const unitText = part === 'SIKU' ? ' (derajat)' : (unit ? ' (' + qaEsc(unit) + ')' : '');
+                                html += '<tr class="active"><th colspan="4" class="text-center">' + part + '</th></tr><tr><th>NO</th><th>STANDAR' + unitText + '</th><th>HASIL' +
+                                    (part === 'SIKU' ? ' (derajat · menit)' : (unit ? ' (' + qaEsc(unit) + ')' : '')) + '</th><th>KOREKSI' + (part === 'SIKU' ? ' (menit)' : (unit ? ' (' + qaEsc(unit) + ')' : '')) + '</th></tr>';
+                                points.filter(p => p.bagian === part).forEach((p, i) => {
+                                    html += '<tr class="qa-af-result-row"><td>' + (i + 1) + '</td><td>' + qaStd(p.standar, 'standar', p) +
+                                        '</td><td>' + qaField('', 'hasil', ' placeholder="' + (part === 'SIKU' ? '89°55′' : '100,05') + '"') +
+                                        '</td><td class="qa-af-correction"></td></tr>';
+                                });
+                            });
+                            $tb.html(html);
+                            const calculateAF = function() {
+                                let complete = points.length === 4, good = true;
+                                const limits = qaAF.limits($('#qa_toleransi').val());
+                                $tb.find('.qa-af-result-row').each(function(i) {
+                                    const p = points[i], value = $(this).find('[data-key="hasil"]').val();
+                                    const reading = p.bagian === 'SIKU' ? qaAF.angle(value) : qaAF.number(value);
+                                    const diff = reading >= 0 ? qaAF.correction(p, value) : NaN;
+                                    const tol = limits ? limits[p.bagian === 'SIKU' ? 1 : 0] : NaN;
+                                    const valid = Number.isFinite(diff);
+                                    const pass = valid && Math.abs(diff) <= tol + 1e-9;
+                                    $(this).find('.qa-af-correction').text(valid ? qaAF.format(diff) + (p.bagian === 'SIKU' ? '′' : (unit ? ' ' + unit : '')) : '');
+                                    complete = complete && valid; good = good && pass;
+                                });
+                                if (limits) qaSetCalculatedFinal(complete ? (good ? 'OK' : 'NOT GOOD') : '');
+                            };
+                            $('#qa_toleransi').off('input.qaAF change.qaAF').on('input.qaAF change.qaAF', calculateAF);
+                            $('#tabel_input_kalibrasi').off('input.qaCalc change.qaCalc').on('input.qaCalc change.qaCalc', '.qa-af-result-row input', calculateAF);
+                            calculateAF();
+                            return;
+                        }
                         // Hapus listener khusus X bila user beralih ke alat/format lain.
                         $('#qa_toleransi').off('input.qaX');
                         if (format === 'AC' || format === 'AD') {
@@ -5539,7 +5764,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 html += '<tr class="qa-acad-result-row">' +
                                     '<td>' + qaEsc(format === 'AC' ? ({V:'V',MV:'mV',OHM:'Ω'}[p.unit] || p.unit) : p.display) + '</td>' +
                                     (format === 'AC' ? '<td>' + qaEsc(p.nomor) + '</td>' : '') +
-                                    '<td>' + qaEsc(p.setting) + '</td><td>' + qaEsc(format === 'AC' ? p.standar : p.alat_std) + '</td>' +
+                                    '<td>' + qaStd(p.setting, 'setting', p) + '</td><td>' + qaStd(format === 'AC' ? p.standar : p.alat_std, format === 'AC' ? 'standar' : 'alat_std', p) + '</td>' +
                                     '<td>' + qaField('', 'hasil', ' inputmode="decimal"') + '</td><td class="qa-acad-difference"></td>' +
                                     (format === 'AD' ? '<td class="qa-acad-status"></td>' : '') + '</tr>';
                             });
@@ -5578,8 +5803,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 const tolerance = numeric(master.toleransi);
                                 const range = Number.isFinite(standard) && Number.isFinite(tolerance) && tolerance >= 0
                                     ? '(' + (standard - tolerance).toFixed(2) + ' ~ ' + (standard + tolerance).toFixed(2) + ')' : '';
-                                html += '<tr class="qa-ab-result-row"><td>' + qaEsc(master.skala ?? '') + '</td>' +
-                                    '<td>' + qaEsc(master.standar ?? '') + '</td><td>±' + qaEsc(master.toleransi ?? '') + '</td><td>' + qaEsc(range) + '</td>' +
+                                html += '<tr class="qa-ab-result-row"><td>' + qaStd(master.skala, 'skala', master) + '</td>' +
+                                    '<td>' + qaStd(master.standar, 'standar', master) + '</td><td>±' + qaStd(master.toleransi, 'toleransi', master) + '</td><td>' + qaEsc(range) + '</td>' +
                                     '<td>' + qaField('', 'hasil_searah', ' inputmode="decimal"') + '</td>' +
                                     '<td>' + qaField('', 'hasil_berlawanan', ' inputmode="decimal"') + '</td><td class="qa-ab-row-status"></td></tr>';
                             });
@@ -5620,8 +5845,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             masters.forEach(function(p, group) {
                                 for (let repeat = 0; repeat < 3; repeat++) {
                                     html += '<tr class="qa-aa-result-row" data-group="' + group + '">' +
-                                        (repeat === 0 ? '<td rowspan="3" style="vertical-align:middle;font-weight:bold">' + qaEsc(p.cairan_std ?? '') + '</td>' : '') +
-                                        (repeat === 0 ? '<td rowspan="3" style="vertical-align:middle">' + qaEsc(p.standar ?? '') + '</td>' : '') +
+                                        (repeat === 0 ? '<td rowspan="3" style="vertical-align:middle;font-weight:bold">' + qaStd(p.cairan_std, 'cairan_std', p) + '</td>' : '') +
+                                        (repeat === 0 ? '<td rowspan="3" style="vertical-align:middle">' + qaStd(p.standar, 'standar', p) + '</td>' : '') +
                                         '<td>' + qaField('', 'hasil', ' inputmode="decimal"') + '</td><td class="qa-aa-correction"></td></tr>';
                                 }
                             });
@@ -5660,13 +5885,13 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 ['NAIK', 'TURUN'].forEach(function(arah) {
                                     html += '<tr><th colspan="4" style="text-align:center;background:#e4f6e8">' + arah + '</th></tr>';
                                     points.filter(p => String(p.arah || '').toUpperCase() === arah).forEach(function(p, i) {
-                                        html += '<tr class="qa-s-result-row" data-arah="' + arah + '" data-standar="' + qaEsc(p.standar ?? '') + '" data-toleransi="' + qaEsc(p.toleransi ?? '') + '"><td>' + arah + '</td><td>' + qaEsc(p.standar ?? '') + ' ±' + qaEsc(p.toleransi ?? '') + '</td><td>' + qaField('', 'hasil', ' inputmode="decimal"') + '</td><td class="qa-s-correction"></td></tr>';
+                                        html += '<tr class="qa-s-result-row" data-arah="' + arah + '" data-standar="' + qaEsc(p.standar) + '" data-toleransi="' + qaEsc(p.toleransi) + '"><td>' + arah + '</td><td>' + qaStd(p.standar, 'standar', p) + ' ±' + qaStd(p.toleransi, 'toleransi', p) + '</td><td>' + qaField('', 'hasil', ' inputmode="decimal"') + '</td><td class="qa-s-correction"></td></tr>';
                                     });
                                 });
                                 $th.html('<tr><th>UJI SKALA</th><th>STANDAR' + szUnitText + ' / TOLERANSI</th><th>HASIL' + szUnitText + '</th><th>KOREKSI' + szUnitText + '</th></tr>');
                             } else {
                                 points.forEach(function(p, i) {
-                                    html += '<tr class="qa-z-result-row" data-setting="' + qaEsc(p.setting ?? '') + '"><td>' + (i + 1) + '</td><td>' + qaEsc(p.setting ?? '') + '</td><td>' + qaField('', 'alat_standar', ' inputmode="decimal"') + '</td><td class="qa-z-selisih"></td></tr>';
+                                    html += '<tr class="qa-z-result-row" data-setting="' + qaEsc(p.setting) + '"><td>' + (i + 1) + '</td><td>' + qaStd(p.setting, 'setting', p) + '</td><td>' + qaField('', 'alat_standar', ' inputmode="decimal"') + '</td><td class="qa-z-selisih"></td></tr>';
                                 });
                                 $th.html('<tr><th>NO</th><th>SETTING' + szUnitText + '</th><th>ALAT STANDAR' + szUnitText + '</th><th>SELISIH' + szUnitText + '</th></tr>');
                             }
@@ -5716,8 +5941,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 html += '<tr class="qa-y-section"><th colspan="4" style="text-align:left;background:#f3f5f7">' + part + '</th></tr>';
                                 html += '<tr><th>NO</th><th>STANDAR ( ' + unit + ' ) / TOLERANSI</th><th>HASIL ( ' + unit + ' )</th><th>KOREKSI ( ' + unit + ' )</th></tr>';
                                 groupRows.forEach(function(p, i) {
-                                    html += '<tr class="qa-y-result-row" data-bagian="' + part + '" data-standar="' + qaEsc(p.standar ?? '') + '" data-toleransi="' + qaEsc(p.toleransi ?? '') + '">' +
-                                        '<td>' + (i + 1) + '</td><td><b>' + qaEsc(p.standar ?? '') + '</b> &nbsp; ±' + qaEsc(p.toleransi ?? '') + '</td>' +
+                                    html += '<tr class="qa-y-result-row" data-bagian="' + part + '" data-standar="' + qaEsc(p.standar) + '" data-toleransi="' + qaEsc(p.toleransi) + '">' +
+                                        '<td>' + (i + 1) + '</td><td><b>' + qaStd(p.standar, 'standar', p) + '</b> &nbsp; ±' + qaStd(p.toleransi, 'toleransi', p) + '</td>' +
                                         '<td>' + qaField('', 'hasil', ' inputmode="decimal"') + '</td><td class="qa-y-correction"></td></tr>';
                                 });
                             });
@@ -5765,14 +5990,14 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 if (part === 'KESTABILAN') {
                                     html += '<tr><th>TITIK UKUR</th><th colspan="5">HASIL UKUR (' + satuan + ')</th><th>MAX</th><th>MIN</th><th>SELISIH</th></tr>';
                                     section.forEach(function(p, i) {
-                                        html += '<tr class="qa-x-stability" data-index="' + (globalIndex++) + '" data-standard="' + qaEsc(p.standar || '') + '"><td>' + (i + 1) + ' <small>(Std: ' + qaEsc(p.standar || '') + ')</small></td>';
+                                        html += '<tr class="qa-x-stability" data-index="' + (globalIndex++) + '" data-standard="' + qaEsc(p.standar || '') + '"><td>' + (i + 1) + ' <small>(Std: ' + qaStd(p.standar, 'standar', p) + '</small></td>';
                                         for (let j = 1; j <= 5; j++) html += '<td>' + qaField('', 'hasil_' + j, ' inputmode="decimal"') + '</td>';
                                         html += '<td class="qa-x-max"></td><td class="qa-x-min"></td><td class="qa-x-selisih"></td></tr>';
                                     });
                                 } else {
                                     html += '<tr><th>NO</th><th colspan="4">STANDAR (' + satuan + ')</th><th colspan="2">HASIL</th><th colspan="2">KOREKSI</th></tr>';
                                     section.forEach(function(p, i) {
-                                        html += '<tr class="qa-x-reading" data-index="' + (globalIndex++) + '" data-bagian="' + part + '" data-standard="' + qaEsc(p.standar || '') + '"><td>' + (i + 1) + '</td><td colspan="4">' + qaReadonly(p.standar) + '</td><td colspan="2">' + qaField('', 'hasil', ' inputmode="decimal"') + '</td><td colspan="2" class="qa-x-koreksi"></td></tr>';
+                                        html += '<tr class="qa-x-reading" data-index="' + (globalIndex++) + '" data-bagian="' + part + '" data-standard="' + qaEsc(p.standar || '') + '"><td>' + (i + 1) + '</td><td colspan="4">' + qaStd(p.standar, 'standar', p) + '</td><td colspan="2">' + qaField('', 'hasil', ' inputmode="decimal"') + '</td><td colspan="2" class="qa-x-koreksi"></td></tr>';
                                     });
                                 }
                             });
@@ -5792,7 +6017,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 const tolerance = qaTolValue($('#qa_toleransi').val());
                                 $('.qa-x-stability').each(function() {
                                     const $tr = $(this);
-                                    const stability = $tr.find('.qa-update-field').map(function() {
+                                    const stability = $tr.find('.qa-update-field:not(.qa-standard-input)').map(function() {
                                         return read($(this).val());
                                     }).get();
                                     const full = stability.length === 5 && stability.every(Number.isFinite);
@@ -5826,27 +6051,27 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         if (format === 'A') {
                             h = '<tr><th>No</th><th>Posisi</th><th>STD Spesifikasi</th><th>STD No Alat</th><th>STD OUT Ø</th><th>STD PITCH Ø</th><th>OUT 1</th><th>OUT 2</th><th>OUT 3</th><th>PITCH 1</th><th>PITCH 2</th><th>PITCH 3</th><th>Status</th></tr>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td><b>' + qaEsc(p.posisi || '') + '</b></td><td>' + qaReadonly(p.std_spesifikasi) + '</td><td>' + qaReadonly(p.std_no_alat) + '</td><td>' + qaReadonly(p.std_out) + '<input type="hidden" data-key="std_out" value="' + qaEsc(p.std_out || '') + '"></td><td>' + qaReadonly(p.std_pitch) + '<input type="hidden" data-key="std_pitch" value="' + qaEsc(p.std_pitch || '') + '"></td><td>' + qaField('', 'out1') + '</td><td>' + qaField('', 'out2') + '</td><td>' + qaField('', 'out3') + '</td><td>' + qaField('', 'pitch1') + '</td><td>' + qaField('', 'pitch2') + '</td><td>' + qaField('', 'pitch3') + '</td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td><b>' + qaEsc(p.posisi || '') + '</b></td><td>' + qaStd(p.std_spesifikasi, 'std_spesifikasi', p) + '</td><td>' + qaStd(p.std_no_alat, 'std_no_alat', p) + '</td><td>' + qaStd(p.std_out, 'std_out', p) + '<input type="hidden" data-key="std_out" value="' + qaEsc(p.std_out || '') + '"></td><td>' + qaStd(p.std_pitch, 'std_pitch', p) + '<input type="hidden" data-key="std_pitch" value="' + qaEsc(p.std_pitch || '') + '"></td><td>' + qaField('', 'out1') + '</td><td>' + qaField('', 'out2') + '</td><td>' + qaField('', 'out3') + '</td><td>' + qaField('', 'pitch1') + '</td><td>' + qaField('', 'pitch2') + '</td><td>' + qaField('', 'pitch3') + '</td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'B') {
                             h = '<tr><th>No</th><th>Tekanan</th><th>Posisi Handle</th><th>Baut / Setting</th><th>Min</th><th>Max</th><th>Hasil 1</th><th>Hasil 2</th><th>Hasil 3</th><th>Rata-rata</th><th>Status</th></tr>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaField(p.tekanan, 'tekanan') + '</td><td>' + qaField(p.handle, 'handle') + '</td><td>' + qaField(p.baut, 'baut') + '</td><td>' + qaReadonly(p.std_min) + '<input type="hidden" class="qa-update-field" data-key="std_min" value="' + qaEsc(p.std_min || '') + '"></td><td>' + qaReadonly(p.std_max) + '<input type="hidden" class="qa-update-field" data-key="std_max" value="' + qaEsc(p.std_max || '') + '"></td><td>' + qaField('', 'std1') + '</td><td>' + qaField('', 'std2') + '</td><td>' + qaField('', 'std3') + '</td><td class="qa-rata"></td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaStd(p.tekanan, 'tekanan', p) + '</td><td>' + qaStd(p.handle, 'handle', p) + '</td><td>' + qaStd(p.baut, 'baut', p) + '</td><td>' + qaStd(p.std_min, 'std_min', p) + '<input type="hidden" class="qa-update-field" data-key="std_min" value="' + qaEsc(p.std_min || '') + '"></td><td>' + qaStd(p.std_max, 'std_max', p) + '<input type="hidden" class="qa-update-field" data-key="std_max" value="' + qaEsc(p.std_max || '') + '"></td><td>' + qaField('', 'std1') + '</td><td>' + qaField('', 'std2') + '</td><td>' + qaField('', 'std3') + '</td><td class="qa-rata"></td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'C') {
                             h = '<tr><th>No</th><th>Setting (SV)</th><th>Actual (PV)</th><th>Alat STD</th><th>Toleransi</th><th>Selisih</th><th>Status</th></tr>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaField(p.setting, 'setting') + '</td><td>' + qaField('', 'actual') + '</td><td>' + qaField(p.alat_std, 'alat_std') + '</td><td>' + qaReadonly(p.toleransi) + '</td><td class="qa-diff"></td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaStd(p.setting, 'setting', p) + '</td><td>' + qaField('', 'actual') + '</td><td>' + qaStd(p.alat_std, 'alat_std', p) + '</td><td>' + qaStd(p.toleransi, 'toleransi', p) + '</td><td class="qa-diff"></td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'D') {
                             h = '<tr><th>No</th><th>Unit</th><th>Mode</th><th>Setting</th><th>Standar</th><th>Hasil</th><th>Koreksi</th><th>Status</th></tr>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaSelect(p.unit || '', 'unit', ['V', 'mV', 'Ω']) + '</td><td>' + qaSelect(p.mode === '' ? 'Kosong' : p.mode, 'mode', ['AC', 'DC', 'Kosong']) + '</td><td>' + qaField(p.setting, 'setting') + '</td><td>' + qaReadonly(p.standar) + '</td><td>' + qaField('', 'hasil') + '</td><td class="qa-koreksi"></td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaSelect(p.unit || '', 'unit', ['V', 'mV', 'Ω']) + '</td><td>' + qaSelect(p.mode === '' ? 'Kosong' : p.mode, 'mode', ['AC', 'DC', 'Kosong']) + '</td><td>' + qaStd(p.setting, 'setting', p) + '</td><td>' + qaStd(p.standar, 'standar', p) + '</td><td>' + qaField('', 'hasil') + '</td><td class="qa-koreksi"></td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'E') {
                             h = '<tr><th>No</th><th>Standar</th><th>Toleransi</th><th>T1 Hasil</th><th>T1 Koreksi</th><th>T2 Hasil</th><th>T2 Koreksi</th><th>Status</th></tr>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaReadonly(p.standar) + '</td><td>' + qaReadonly(p.toleransi) + '</td><td>' + qaField('', 't1_hasil') + '</td><td class="qa-t1-kor"></td><td>' + qaField('', 't2_hasil') + '</td><td class="qa-t2-kor"></td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaStd(p.standar, 'standar', p) + '</td><td>' + qaStd(p.toleransi, 'toleransi', p) + '</td><td>' + qaField('', 't1_hasil') + '</td><td class="qa-t1-kor"></td><td>' + qaField('', 't2_hasil') + '</td><td class="qa-t2-kor"></td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'F') {
                             const meta = points.find(function(x) {
@@ -5862,28 +6087,28 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             h = '<tr><th style="width:5%; text-align:center;">Bagian</th><th style="width:15%; text-align:center;">NO</th><th style="width:20%; text-align:center;">Standar</th><th style="width:20%; text-align:center;">Hasil / Pengukuran</th><th style="width:20%; text-align:center;">Koreksi / Deviasi</th><th style="width:20%; text-align:center;">Status</th></tr>';
 
                             b += '<tr style="background-color:#f9f9f9;"><td rowspan="2" style="vertical-align:middle; text-align:center; font-weight:bold;">I</td><td colspan="5" style="font-weight:bold;">KEMAMPUAN ULANG ( REPEATABILITY )</td></tr>';
-                            b += '<tr style="background-color:#f9f9f9;"><td></td><td style="text-align:center; vertical-align:middle;">' + qaReadonly(meta.std_sec1) + '</td><td style="text-align:center; vertical-align:middle;">' + qaField(meta.sec1_hasil || meta.std_sec1, 'sec1_hasil') + '</td><td class="qa-sec1-dev text-center" style="vertical-align:middle;"></td><td></td></tr>';
+                            b += '<tr style="background-color:#f9f9f9;"><td></td><td style="text-align:center; vertical-align:middle;">' + qaStd(meta.std_sec1, 'std_sec1', meta) + '</td><td style="text-align:center; vertical-align:middle;">' + qaField('', 'sec1_hasil') + '</td><td class="qa-sec1-dev text-center" style="vertical-align:middle;"></td><td></td></tr>';
 
                             b += '<tr><td rowspan="' + (scale.length + 1) + '" style="vertical-align:middle; text-align:center; font-weight:bold;">II</td><td colspan="5" style="font-weight:bold; text-align:center;">NILAI SCALA ( SCALA TEST )</td></tr>';
                             scale.forEach(function(p, i) {
                                 const bg = i % 2 === 0 ? 'background-color:#ffffff;' : 'background-color:#f2f2f2;';
                                 const dropdown = '<div style="margin-top:5px;"><select class="form-control qa-update-field qa-f-zona-sec2" data-key="zona" style="display:inline-block; width:100%;"><option value="B" ' + (String(p.zona || 'B') === 'B' ? 'selected' : '') + '>Batas Bawah</option><option value="A" ' + (String(p.zona || 'B') === 'A' ? 'selected' : '') + '>Batas Atas</option></select></div>';
-                                b += '<tr data-index="' + i + '" style="' + bg + '"><td style="text-align:center; vertical-align:middle;">' + (i + 1) + '</td><td style="text-align:center; vertical-align:middle;">' + qaReadonly(p.standar) + dropdown + '</td><td style="text-align:center; vertical-align:middle;">' + qaField(p.sec2_hasil || p.standar, 'sec2_hasil') + '</td><td class="qa-sec2-kor text-center" style="vertical-align:middle;"></td><td class="qa-row-status text-center" style="vertical-align:middle;">-</td></tr>';
+                                b += '<tr data-index="' + i + '" style="' + bg + '"><td style="text-align:center; vertical-align:middle;">' + (i + 1) + '</td><td style="text-align:center; vertical-align:middle;">' + qaStd(p.standar, 'standar', p) + dropdown + '</td><td style="text-align:center; vertical-align:middle;">' + qaField('', 'sec2_hasil') + '</td><td class="qa-sec2-kor text-center" style="vertical-align:middle;"></td><td class="qa-row-status text-center" style="vertical-align:middle;">-</td></tr>';
                             });
 
-                            b += '<tr style="background-color:#e8f4f8;"><td rowspan="3" style="vertical-align:middle; text-align:center; font-weight:bold;">III</td><td colspan="5" style="font-weight:bold;">EFECT CENTER LOADING ( Standar: ' + qaEsc(meta.std_sec3 || '') + ')</td></tr>';
+                            b += '<tr style="background-color:#e8f4f8;"><td rowspan="3" style="vertical-align:middle; text-align:center; font-weight:bold;">III</td><td colspan="5" style="font-weight:bold;">EFECT CENTER LOADING ( Standar: ' + qaStd(meta.std_sec3, 'std_sec3', meta) + ')</td></tr>';
                             b += '<tr style="background-color:#e8f4f8;"><td colspan="5"><div style="display:flex; justify-content:space-around; text-align:center;">' +
-                                '<div><b>Tengah</b><br>' + qaField(meta.tengah || meta.std_sec3, 'tengah') + '</div>' +
-                                '<div><b>Belakang</b><br>' + qaField(meta.belakang || meta.std_sec3, 'belakang') + '</div>' +
-                                '<div><b>Kanan</b><br>' + qaField(meta.kanan || meta.std_sec3, 'kanan') + '</div>' +
-                                '<div><b>Depan</b><br>' + qaField(meta.depan || meta.std_sec3, 'depan') + '</div>' +
-                                '<div><b>Kiri</b><br>' + qaField(meta.kiri || meta.std_sec3, 'kiri') + '</div>' +
+                                '<div><b>Tengah</b><br>' + qaField('', 'tengah') + '</div>' +
+                                '<div><b>Belakang</b><br>' + qaField('', 'belakang') + '</div>' +
+                                '<div><b>Kanan</b><br>' + qaField('', 'kanan') + '</div>' +
+                                '<div><b>Depan</b><br>' + qaField('', 'depan') + '</div>' +
+                                '<div><b>Kiri</b><br>' + qaField('', 'kiri') + '</div>' +
                                 '</div></td></tr>';
                             b += '<tr style="background-color:#e8f4f8;"><td><b>Perbedaan Dari Tengah</b></td><td colspan="4" class="qa-sec3-diff text-center" style="vertical-align:middle; font-size:16px; font-weight:bold;"></td></tr>';
                         } else if (format === 'G') {
                             h = '<tr><th>No</th><th>Standar</th><th>Toleransi</th><th>Hasil 1</th><th>Hasil 2</th><th>Status</th></tr>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaReadonly(p.standar) + '</td><td>' + qaReadonly(p.toleransi) + '</td><td>' + qaField('', 'hasil') + '</td><td>' + qaField('', 'hasil_2') + '</td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaStd(p.standar, 'standar', p) + '</td><td>' + qaStd(p.toleransi, 'toleransi', p) + '</td><td>' + qaField('', 'hasil') + '</td><td>' + qaField('', 'hasil_2') + '</td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'H') {
                             h = '<tr><th>No</th><th>Posisi</th><th>STD OUT</th><th>STD PITCH</th><th>OUT I</th><th>OUT II</th><th>OUT III</th><th>PITCH I</th><th>PITCH II</th><th>PITCH III</th><th>Status</th></tr>';
@@ -5892,22 +6117,22 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 const pitchBounds = qaHBounds(p, 'pitch');
                                 const outRange = outBounds ? '<small>Range: ' + qaEsc(qaFmt(outBounds.min, 3) + ' ~ ' + qaFmt(outBounds.max, 3)) + '</small>' : '';
                                 const pitchRange = pitchBounds ? '<small>Range: ' + qaEsc(qaFmt(pitchBounds.min, 3) + ' ~ ' + qaFmt(pitchBounds.max, 3)) + '</small>' : '';
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaEsc(p.posisi_ukur || '') + '</td><td>' + qaReadonly(p.std_out) + outRange + '<input type="hidden" data-key="std_out" value="' + qaEsc(p.std_out || '') + '"></td><td>' + qaReadonly(p.std_pitch) + pitchRange + '<input type="hidden" data-key="std_pitch" value="' + qaEsc(p.std_pitch || '') + '"></td><td>' + qaField('', 'out_dep') + '</td><td>' + qaField('', 'out_ten') + '</td><td>' + qaField('', 'out_bel') + '</td><td>' + qaField('', 'pitch_dep') + '</td><td>' + qaField('', 'pitch_ten') + '</td><td>' + qaField('', 'pitch_bel') + '</td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaEsc(p.posisi_ukur || '') + '</td><td>' + qaStd(p.std_out, 'std_out', p) + qaStd(p.std_spesifikasi, 'std_spesifikasi', p) + qaStd(p.std_no_alat, 'std_no_alat', p) + qaHStdFields(p, 'out') + outRange + '<input type="hidden" data-key="std_out" value="' + qaEsc(p.std_out || '') + '"></td><td>' + qaStd(p.std_pitch, 'std_pitch', p) + qaHStdFields(p, 'pitch') + pitchRange + '<input type="hidden" data-key="std_pitch" value="' + qaEsc(p.std_pitch || '') + '"></td><td>' + qaField('', 'out_dep') + '</td><td>' + qaField('', 'out_ten') + '</td><td>' + qaField('', 'out_bel') + '</td><td>' + qaField('', 'pitch_dep') + '</td><td>' + qaField('', 'pitch_ten') + '</td><td>' + qaField('', 'pitch_bel') + '</td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'I') {
                             h = '<tr><th>No</th><th>Spesifikasi Alat yang Diperiksa</th><th>STD Spesifikasi</th><th>STD No Alat</th><th>ATAS</th><th>BAWAH</th><th>Kode Warna</th><th>Status</th></tr>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaReadonly(p.spesifikasi_alat) + '</td><td>' + qaReadonly(p.std_spesifikasi) + '</td><td>' + qaReadonly(p.std_no_alat) + '</td><td>' + qaField('', 'hasil_atas') + '</td><td>' + qaField('', 'hasil_bawah') + '</td><td>' + qaField(p.kode_warna || '', 'kode_warna') + '</td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaStd(p.spesifikasi_alat, 'spesifikasi_alat', p) + '</td><td>' + qaStd(p.std_spesifikasi, 'std_spesifikasi', p) + '</td><td>' + qaStd(p.std_no_alat, 'std_no_alat', p) + '</td><td>' + qaField('', 'hasil_atas') + '</td><td>' + qaField('', 'hasil_bawah') + '</td><td>' + qaField(p.kode_warna || '', 'kode_warna') + '</td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'J') {
                             h = '<tr><th>No</th><th>No Alat</th><th>Spesifikasi</th><th>Spesifikasi Alat Verifikasi</th><th>Hasil</th><th>Status</th></tr>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaReadonly(alatForNoPart()) + '</td><td>' + qaField(p.spesifikasi || $('#qa_spesifikasi').val(), 'spesifikasi') + '</td><td>' + qaField(p.spesifikasi_alat_verifikasi || p.alat_verifikasi, 'spesifikasi_alat_verifikasi') + '</td><td>' + qaSelect(p.hasil_verifikasi || 'O', 'hasil_verifikasi', ['O', 'X']) + '</td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaReadonly(alatForNoPart()) + '</td><td>' + qaStd(p.spesifikasi || $('#qa_spesifikasi').val(), 'spesifikasi', p) + '</td><td>' + qaStd(p.spesifikasi_alat_verifikasi || p.alat_verifikasi, 'spesifikasi_alat_verifikasi', p) + '</td><td>' + qaSelect('', 'hasil_verifikasi', ['', 'O', 'X']) + '</td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'K') {
                             h = '<tr><th>No</th><th>Nilai Ditentukan</th><th>Nilai Pengukuran</th><th>Selisih</th><th>Status</th>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaReadonly(p.nilai_ditentukan) + '</td><td>' + qaField('', 'nilai_pengukuran') + '</td><td class="qa-selisih"></td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaStd(p.nilai_ditentukan, 'nilai_ditentukan', p) + '</td><td>' + qaField('', 'nilai_pengukuran') + '</td><td class="qa-selisih"></td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                             h += '</tr>';
                         } else if (format === 'L') {
@@ -5918,7 +6143,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 const uji = nomorMode ?
                                     '<input type="text" readonly class="form-control qa-update-field qa-readonly" data-key="arah" value="' + (i + 1) + '">' :
                                     qaSelect(p.arah || 'NAIK', 'arah', ['NAIK', 'TURUN']);
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + uji + '</td><td>' + qaField(p.applied_value, 'applied_value') + '</td><td>' + qaField('', 'indicated_value') + '</td><td class="qa-koreksi"></td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + uji + '</td><td>' + qaStd(p.applied_value, 'applied_value', p) + '</td><td>' + qaField('', 'indicated_value') + '</td><td class="qa-koreksi"></td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                             h += '</tr>';
                         } else if (format === 'M') {
@@ -5930,20 +6155,20 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 '<tr style="background:#fff;"><th>STD</th><th style="display:none">Tol</th><th>X Left</th><th>Koreksi</th><th>X Right</th><th>Koreksi</th><th>STD</th><th style="display:none">Tol</th><th>Y Front</th><th>Koreksi</th><th>Y Back</th><th>Koreksi</th><th>Status</th></tr>';
                             ax.forEach((p, i) => {
                                 const tm = p.toleransi_axis || p.toleransi_x || p.toleransi_y || tolAxis;
-                                b += rowStart(i) + '<td>' + qaReadonly(p.std_x || p.std_mm) + '</td><td style="display:none">' + qaReadonly(tm) + '</td><td>' + qaField('', 'x_left') + '</td><td class="qa-m-corr-xl"></td><td>' + qaField('', 'x_right') + '</td><td class="qa-m-corr-xr"></td><td>' + qaReadonly(p.std_y || p.std_mm) + '</td><td style="display:none">' + qaReadonly(tm) + '</td><td>' + qaField('', 'y_front') + '</td><td class="qa-m-corr-yf"></td><td>' + qaField('', 'y_back') + '</td><td class="qa-m-corr-yb"></td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + qaStd(p.std_x ?? p.std_mm, 'std_x', p) + '</td><td style="display:none">' + qaReadonly(tm) + '</td><td>' + qaField('', 'x_left') + '</td><td class="qa-m-corr-xl"></td><td>' + qaField('', 'x_right') + '</td><td class="qa-m-corr-xr"></td><td>' + qaStd(p.std_y ?? p.std_mm, 'std_y', p) + '</td><td style="display:none">' + qaReadonly(tm) + '</td><td>' + qaField('', 'y_front') + '</td><td class="qa-m-corr-yf"></td><td>' + qaField('', 'y_back') + '</td><td class="qa-m-corr-yb"></td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                             b += '<tr class="qa-m-section-gap"><td colspan="13" style="height:18px; padding:0; border-left:0; border-right:0; background:#fff;"></td></tr>';
                             b += '<tr class="qa-m-angle-title" style="background:#fff;"><th colspan="13" style="padding:10px; font-size:14px; text-align:center;">ANGLE ACCURACY &nbsp; | &nbsp; Toleransi Angle: ' + qaEsc(tolAngle) + ' deg</th></tr>';
                             b += '<tr class="qa-m-angle-head" style="background:#fff;"><th colspan="3">STD (deg)</th><th colspan="2">Hasil deg</th><th>&prime;</th><th>&Prime;</th><th colspan="3">Koreksi</th><th colspan="3">Status</th></tr>';
                             an.forEach((p, i) => {
                                 const idx = 100 + i;
-                                b += rowStart(idx) + '<td colspan="3">' + qaReadonly(p.std_angle || p.std_degree) + '</td><td colspan="2">' + qaField('', 'hasil_degree') + '</td><td>' + qaField('', 'hasil_minute') + '</td><td>' + qaField('', 'hasil_second') + '</td><td colspan="3" class="qa-m-angle-corr"></td><td colspan="3" class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(idx) + '<td colspan="3">' + qaStd(p.std_angle ?? p.std_degree, 'std_angle', p) + '</td><td colspan="2">' + qaField('', 'hasil_degree') + '</td><td>' + qaField('', 'hasil_minute') + '</td><td>' + qaField('', 'hasil_second') + '</td><td colspan="3" class="qa-m-angle-corr"></td><td colspan="3" class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'N') {
                             const normalPoints = points.filter(p => String(p.meta || p.jenis || '').toUpperCase() !== 'N_KESEJAJARAN');
                             h = '<tr><th>No</th><th>Standar</th><th>Toleransi</th><th>Hasil</th><th>Koreksi</th><th>Status</th></tr>';
                             normalPoints.forEach(function(p, i) {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaReadonly(p.standar) + '<input type="hidden" data-n-key="standar" value="' + qaEsc(p.standar || '') + '"></td><td>' + qaReadonly(p.toleransi) + '<input type="hidden" data-n-key="toleransi" value="' + qaEsc(p.toleransi || '') + '"></td><td>' + qaField(p.hasil || '', 'hasil_pos_0', ' data-n-result="0"') + '</td><td class="qa-koreksi"></td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaStd(p.standar, 'standar', p) + '<input type="hidden" data-n-key="standar" value="' + qaEsc(p.standar || '') + '"></td><td>' + qaStd(p.toleransi, 'toleransi', p) + '<input type="hidden" data-n-key="toleransi" value="' + qaEsc(p.toleransi || '') + '"></td><td>' + qaField('', 'hasil_pos_0', ' data-n-result="0"') + '</td><td class="qa-koreksi"></td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'O') {
                             const p = points[0] || {};
@@ -5959,8 +6184,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             h = '<tr><th>Posisi Ukur</th><th>Alat</th><th>Toleransi</th><th>MIN (mm)</th><th>MAX (mm)</th><th>MIN (MASUK)</th><th>MAX (TIDAK MASUK)</th></tr>';
                             b += '<tr data-index="0" data-o-row="go">' +
                                 '<td><b>GO</b></td>' +
-                                '<td>' + qaReadonly(p.go_std) + '</td>' +
-                                '<td>' + qaReadonly(goTol) + '</td>' +
+                                '<td>' + qaStd(p.go_std, 'go_std', p) + '</td>' +
+                                '<td>' + qaStd(p.go_tol_near, 'go_tol_near', p) + ' / ' + qaStd(p.go_tol_far, 'go_tol_far', p) + '</td>' +
                                 '<td>' + qaField('', 'go_hasil_min', ' placeholder="Std: ' + qaEsc(goMinStd) + '"') + '</td>' +
                                 '<td>' + qaField('', 'go_hasil_max', ' placeholder="Std: ' + qaEsc(goMaxStd) + '"') + '</td>' +
                                 '<td class="qa-o-min-status" style="font-weight:bold;">-</td>' +
@@ -5969,8 +6194,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 '</tr>' +
                                 '<tr data-index="1" data-o-row="notgo">' +
                                 '<td><b>NOT GO</b></td>' +
-                                '<td>' + qaReadonly(p.notgo_std) + '</td>' +
-                                '<td>' + qaReadonly(p.notgo_tol) + '</td>' +
+                                '<td>' + qaStd(p.notgo_std, 'notgo_std', p) + '</td>' +
+                                '<td>' + qaStd(p.notgo_tol, 'notgo_tol', p) + '</td>' +
                                 '<td>' + qaField('', 'notgo_hasil_min', ' placeholder="Std: ' + qaEsc(ngMinStd) + '"') + '</td>' +
                                 '<td>' + qaField('', 'notgo_hasil_max', ' placeholder="Std: ' + qaEsc(ngMaxStd) + '"') + '</td>' +
                                 '<td class="qa-o-min-status" style="font-weight:bold;">-</td>' +
@@ -6007,7 +6232,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 const minText = clean(min),
                                     maxText = clean(max);
                                 b += rowStart(i).replace('>', ' data-p-min="' + qaEsc(minText) + '" data-p-max="' + qaEsc(maxText) + '">') +
-                                    '<td>' + (i + 1) + '</td><td>' + qaReadonly(p.type_ukuran || p.type || '') + '</td><td>' + qaReadonly(p.alat_nama || '') + '</td><td>' + qaReadonly(p.alat_no || '') + '</td><td>' + qaReadonly(stdText) + '</td><td class="qa-range">' + qaEsc(minText + (minText !== '' && maxText !== '' ? ' ~ ' : '') + maxText) + '</td><td>' + qaField('', 'actual1') + '</td><td>' + qaField('', 'actual2') + '</td><td class="qa-row-status">-</td>' + rowEnd;
+                                    '<td>' + (i + 1) + '</td><td>' + qaStd(p.type_ukuran || p.type || '', 'type_ukuran', p) + '</td><td>' + qaStd(p.alat_nama || '', 'alat_nama', p) + '</td><td>' + qaStd(p.alat_no || '', 'alat_no', p) + '</td><td>' + (format === 'P' ? qaStd(p.std_label || p.standar, 'std_label', p) + qaStd(p.toleransi, 'toleransi', p) + qaStd(p.tol_minus, 'tol_minus', p) + qaStd(p.tol_plus, 'tol_plus', p) : qaStd(p.std, 'std', p) + qaStd(p.tol_minus, 'tol_minus', p) + qaStd(p.tol_plus, 'tol_plus', p)) + '</td><td class="qa-range">' + qaEsc(minText + (minText !== '' && maxText !== '' ? ' ~ ' : '') + maxText) + '</td><td>' + qaField('', 'actual1') + '</td><td>' + qaField('', 'actual2') + '</td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'Q') {
                             h = '<tr><th style="width:8%">Parameter</th><th>Alat Standar</th><th>No Alat Standar</th><th>Standar / Range</th><th style="width:11%">Hasil I</th><th style="width:11%">Hasil II</th><th style="width:11%">Hasil III</th><th style="width:10%">Status</th></tr>';
@@ -6023,30 +6248,30 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                     return Number.isFinite(v) ? Number(v).toFixed(3) : '';
                                 };
                                 const stdText = String(p.std || '') + (String(p.tol_plus || '').trim() !== '' ? ' ' + String(p.tol_plus) : '') + '/' + (String(p.tol_minus || '').trim() !== '' ? String(p.tol_minus) : '');
-                                b += rowStart(i) + '<td><b>Ø ' + qaEsc(p.bagian || ((i % 2 === 0) ? 'OUT' : 'PITCH')) + '</b></td><td>' + qaReadonly(p.std_spesifikasi) + '</td><td>' + qaReadonly(p.std_no_alat) + '</td><td>' + qaReadonly(stdText) + '<div style="margin-top:4px;font-size:12px;color:#666">Range: ' + qaEsc(clean(min)) + ' ~ ' + qaEsc(clean(max)) + '</div></td><td>' + qaField('', 'actual1') + '</td><td>' + qaField('', 'actual2') + '</td><td>' + qaField('', 'actual3') + '</td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td><b>Ø ' + qaEsc(p.bagian || ((i % 2 === 0) ? 'OUT' : 'PITCH')) + '</b></td><td>' + qaStd(p.std_spesifikasi, 'std_spesifikasi', p) + '</td><td>' + qaStd(p.std_no_alat, 'std_no_alat', p) + '</td><td>' + (format === 'P' ? qaStd(p.std_label || p.standar, 'std_label', p) + qaStd(p.toleransi, 'toleransi', p) + qaStd(p.tol_minus, 'tol_minus', p) + qaStd(p.tol_plus, 'tol_plus', p) : qaStd(p.std, 'std', p) + qaStd(p.tol_minus, 'tol_minus', p) + qaStd(p.tol_plus, 'tol_plus', p)) + '<div style="margin-top:4px;font-size:12px;color:#666">Range: ' + qaEsc(clean(min)) + ' ~ ' + qaEsc(clean(max)) + '</div></td><td>' + qaField('', 'actual1') + '</td><td>' + qaField('', 'actual2') + '</td><td>' + qaField('', 'actual3') + '</td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
                             });
                         } else if (format === 'R') {
                             h = '<tr><th>No</th><th>Posisi</th><th>Standar</th><th>Depan</th><th>Tengah</th><th>Belakang</th><th>Status</th></tr>';
                             points.forEach((p, i) => {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaSelect(p.bagian || 'Ø Out', 'bagian', ['Ø Out', 'Ø Dalam', 'Height']) + '</td><td>' + qaReadonly(p.standar) + '</td><td>' + qaField('', 'depan') + '</td><td>' + qaField('', 'tengah') + '</td><td>' + qaField('', 'belakang') + '</td><td class="qa-row-status">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaSelect(p.bagian || 'Ø Out', 'bagian', ['Ø Out', 'Ø Dalam', 'Height']) + '</td><td>' + qaStd(p.standar, 'standar', p) + '</td><td>' + qaField('', 'depan') + '</td><td>' + qaField('', 'tengah') + '</td><td>' + qaField('', 'belakang') + '</td><td class="qa-row-status">-</td>' + rowEnd;
                             });
                         } else if (format === 'U') {
                             // FORMAT U V1 - UPDATE HANYA INPUT HASIL; KOREKSI = STANDAR - HASIL
                             h = '<tr><th style="width:8%">NO</th><th style="width:27%">STANDAR</th><th style="width:27%">HASIL</th><th style="width:23%">KOREKSI</th><th style="width:15%">STATUS</th></tr>';
                             points.forEach(function(p, i) {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaReadonly(p.standar) + '<input type="hidden" data-key="standar" value="' + qaEsc(p.standar || '') + '"><input type="hidden" data-key="toleransi" value="' + qaEsc(p.toleransi || '') + '"></td><td>' + qaField('', 'hasil') + '</td><td class="qa-u-koreksi" style="font-weight:bold"></td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaStd(p.standar, 'standar', p) + '<input type="hidden" data-key="standar" value="' + qaEsc(p.standar || '') + '"><input type="hidden" data-key="toleransi" value="' + qaEsc(p.toleransi || '') + '"></td><td>' + qaField('', 'hasil') + '</td><td class="qa-u-koreksi" style="font-weight:bold"></td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
                             });
                         } else if (format === 'W') {
                             // FORMAT W V1 - UPDATE HANYA INPUT HASIL SUDUT; KOREKSI OTOMATIS DALAM MENIT
                             h = '<tr><th style="width:10%">NO</th><th style="width:28%">STANDAR (derajat)</th><th style="width:32%">HASIL (derajat, menit)</th><th style="width:18%">KOREKSI (menit)</th><th style="width:12%">STATUS</th></tr>';
                             points.forEach(function(p, i) {
-                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaReadonly(p.standar) + '<input type="hidden" data-key="standar" value="' + qaEsc(p.standar || '') + '"></td><td>' + qaField('', 'hasil') + '</td><td class="qa-w-koreksi"></td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td>' + (i + 1) + '</td><td>' + qaStd(p.standar, 'standar', p) + '<input type="hidden" data-key="standar" value="' + qaEsc(p.standar || '') + '"></td><td>' + qaField('', 'hasil') + '</td><td class="qa-w-koreksi"></td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
                             });
                         } else if (format === 'V') {
                             // FORMAT V V1 - UPDATE HANYA HASIL; BAGIAN/STANDAR DARI MASTER
                             h = '<tr><th style="width:18%">BAGIAN</th><th style="width:25%">STANDAR</th><th style="width:25%">HASIL</th><th style="width:17%">KOREKSI</th><th style="width:15%">KEP</th></tr>';
                             points.forEach(function(p, i) {
-                                b += rowStart(i) + '<td style="font-weight:bold">' + qaEsc(p.bagian || '') + '</td><td>' + qaReadonly(p.standar) + '<input type="hidden" data-key="standar" value="' + qaEsc(p.standar || '') + '"></td><td>' + qaField('', 'hasil') + '</td><td class="qa-v-koreksi" style="font-weight:bold"></td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
+                                b += rowStart(i) + '<td style="font-weight:bold">' + qaEsc(p.bagian || '') + '</td><td>' + qaStd(p.standar, 'standar', p) + '<input type="hidden" data-key="standar" value="' + qaEsc(p.standar || '') + '"></td><td>' + qaField('', 'hasil') + '</td><td class="qa-v-koreksi" style="font-weight:bold"></td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
                             });
                         } else if (format === 'T') {
                             // FORMAT T UPDATE V2 - KODE WARNA PER BARIS + RANGE 3 DESIMAL
@@ -6071,7 +6296,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 }
                                 const tolText = (Number.isFinite(lo) ? '-' + Math.abs(lo).toFixed(3) : '') + ' / ' + (Number.isFinite(hi) ? '+' + Math.abs(hi).toFixed(3) : '');
                                 const stdInfo = qaEsc(Number.isFinite(st) ? st.toFixed(3) : String(p.standar || '')) + ' <span style="color:#666">' + qaEsc(tolText) + '</span><div style="margin-top:4px;font-size:12px;color:#666">Range: ' + qaEsc(Number.isFinite(mn) ? mn.toFixed(3) : '') + ' ~ ' + qaEsc(Number.isFinite(mx) ? mx.toFixed(3) : '') + '</div>';
-                                b += rowStart(i).replace('>', ' data-t-min="' + qaEsc(Number.isFinite(mn) ? String(mn) : '') + '" data-t-max="' + qaEsc(Number.isFinite(mx) ? String(mx) : '') + '">') + '<td><b>' + qaEsc(p.posisi || '') + '</b></td><td>' + qaReadonly(p.spesifikasi_standar) + '</td><td>' + qaReadonly(p.no_alat_standar) + '</td><td>' + stdInfo + '</td><td>' + qaField('', 'hasil_depan1') + '</td><td>' + qaField('', 'hasil_depan2') + '</td><td>' + qaField('', 'hasil_belakang1') + '</td><td>' + qaField('', 'hasil_belakang2') + '</td><td>' + qaField(p.kode_warna || '', 'kode_warna') + '</td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
+                                b += rowStart(i).replace('>', ' data-t-min="' + qaEsc(Number.isFinite(mn) ? String(mn) : '') + '" data-t-max="' + qaEsc(Number.isFinite(mx) ? String(mx) : '') + '">') + '<td><b>' + qaEsc(p.posisi || '') + '</b></td><td>' + qaStd(p.spesifikasi_standar, 'spesifikasi_standar', p) + '</td><td>' + qaStd(p.no_alat_standar, 'no_alat_standar', p) + '</td><td>' + qaStd(p.standar, 'standar', p) + qaStd(p.tol_minus ?? p.toleransi, 'tol_minus', p) + qaStd(p.tol_plus ?? p.toleransi, 'tol_plus', p) + '</td><td>' + qaField('', 'hasil_depan1') + '</td><td>' + qaField('', 'hasil_depan2') + '</td><td>' + qaField('', 'hasil_belakang1') + '</td><td>' + qaField('', 'hasil_belakang2') + '</td><td>' + qaField(p.kode_warna || '', 'kode_warna') + '</td><td class="qa-row-status" style="font-weight:bold">-</td>' + rowEnd;
                             });
                         }
                         $th.html(h);
@@ -6452,6 +6677,12 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                     qaCollectUpdate = function(format) {
                         format = String(format || '').toUpperCase();
                         const rows = [];
+                        if (format === 'AF') {
+                            $('#tabel_input_kalibrasi .qa-af-result-row').each(function() {
+                                rows.push({hasil: String($(this).find('[data-key="hasil"]').val() ?? '').trim()});
+                            });
+                            return rows;
+                        }
                         if (format === 'AC' || format === 'AD') {
                             $('#tabel_input_kalibrasi .qa-acad-result-row').each(function() {
                                 rows.push({hasil: String($(this).find('[data-key="hasil"]').val() ?? '').trim()});
@@ -6609,8 +6840,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 o.t1_koreksi = $tr.find('.qa-t1-kor').text();
                                 o.t2_koreksi = $tr.find('.qa-t2-kor').text();
                             } else if (format === 'G') {
-                                o.standar = $tr.find('td:eq(1)').text() || '';
-                                o.toleransi = $tr.find('td:eq(2)').text() || '';
+                                o.standar = $tr.find('td:eq(1) input').val() || '';
+                                o.toleransi = $tr.find('td:eq(2) input').val() || '';
                             } else if (format === 'H') {
                                 const idx = $tr.data('index');
                                 const master = (qaStandardPoints(currentAlatData) || [])[idx] || {};
@@ -6904,6 +7135,17 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
 
                     qaValidateUpdate = function(format, rows) {
                         format = String(format || '').toUpperCase();
+                        if (format === 'AF') {
+                            return Array.isArray(rows) && rows.length === 4 && rows.every((row, i) => {
+                                const n = i === 3 ? qaAF.angle(row.hasil) : qaAF.number(row.hasil);
+                                return Number.isFinite(n) && n >= 0;
+                            });
+                        }
+                        if (format === 'J') {
+                            return Array.isArray(rows) && rows.length > 0 && rows.every(function(row) {
+                                return ['O', 'X'].includes(row.hasil_verifikasi);
+                            });
+                        }
                         if (format === 'AC' || format === 'AD')
                             return Array.isArray(rows) && rows.length >= 1 && rows.length <= 20 && rows.every(row => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(row.hasil ?? '').trim().replace(',', '.')));
                         if (format === 'AB') {
@@ -6994,6 +7236,17 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                     };
 
                     // VERIFIKASI REGISTRASI V1 - REVIEW HEADER & FOOTER SEBELUM DATA DISIMPAN
+                    function qaValidateMandatory(scope) {
+                        const missing = qaRequired.inspect(document.querySelector(scope), field => $(field).is(':visible'));
+                        if (!missing.length) return true;
+                        const names = Array.from(new Set(missing.map(item => item.label)));
+                        BootstrapDialog.alert({
+                            title: 'Data Belum Lengkap',
+                            message: 'Ada bagian yang belum diisi atau tidak valid: <b>' + names.map(qaEsc).join(', ') + '</b>. Lengkapi isian wajib sebelum melanjutkan.',
+                            callback: function() { missing[0].field.focus(); }
+                        });
+                        return false;
+                    }
                     function qaRegFieldVisible(selector) {
                         const $el = $(selector);
                         if (!$el.length) return false;
@@ -7070,6 +7323,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                     $('#btn-simpan-alat').off('click').on('click', function() {
                         // Alat sudah masuk qa_part melalui Excel: isi standar TANPA registrasi ulang.
                         if (window.qaMigrationStandard) {
+                            if (!qaValidateMandatory('#body_reg_standar')) return;
                             const alat = window.qaMigrationStandard,
                                 fmt = String(alat.format_laporan || '').toUpperCase();
                             const points = qaCollectReg(fmt);
@@ -7113,6 +7367,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             return;
                         }
 
+                        if (!qaValidateMandatory('#form-registrasi')) return;
                         const format = String($('#reg_pilih_format').val() || '').toUpperCase(),
                             regNo = $('#reg_nomor_alat').val().trim().toUpperCase();
                         const base = {
@@ -7163,6 +7418,17 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             standar: $('#reg_standar_uji').val().trim(),
                             trace: $('#reg_trace').val().trim()
                         });
+                        if (format === 'AF') {
+                            const missingAF = qaAF.registrationMissing(base);
+                            if (missingAF.length) {
+                                BootstrapDialog.alert({
+                                    title: 'Data Registrasi Belum Lengkap',
+                                    message: 'Ada bagian yang belum diisi atau tidak valid: <b>' + missingAF.map(field => qaEsc(field[1])).join(', ') + '</b>. Lengkapi terlebih dahulu sebelum melanjutkan.',
+                                    callback: function() { $(missingAF[0][2]).trigger('focus'); }
+                                });
+                                return;
+                            }
+                        }
                         if (format === 'F') {
                             const bw = $('#reg_f_batas_bawah').val().trim(),
                                 at = $('#reg_f_batas_atas').val().trim();
@@ -7181,9 +7447,13 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             BootstrapDialog.alert('Standar Repeatability dan Center Loading wajib diisi untuk Format F.');
                             return;
                         }
-                        const arr = qaCollectReg(format);
-                        if (!arr.length) {
+                        const arr = format === 'AE' ? [] : qaCollectReg(format);
+                        if (format !== 'AE' && !arr.length) {
                             BootstrapDialog.alert('Minimal ada satu konfigurasi standar untuk Format ' + format + '.');
+                            return;
+                        }
+                        if (format === 'AF' && !qaAF.validStandards(arr)) {
+                            BootstrapDialog.alert('Ada bagian standar Format AF yang belum diisi atau tidak valid. Lengkapi 3 standar PENGGARIS dan 1 standar SIKU sebelum melanjutkan.');
                             return;
                         }
                         if (format === 'AC' || format === 'AD') {

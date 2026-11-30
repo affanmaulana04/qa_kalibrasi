@@ -16,10 +16,12 @@ if (empty($_SESSION['login'])) {
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
 require_once __DIR__ . '/../../../inc/qa_rbac.php';
+require_once __DIR__ . '/../../../inc/qa_editable_standards.php';
 require_once __DIR__ . '/../../../inc/qa_seksi_akses.php';
 require_once __DIR__ . '/../../../inc/qa_jadwal.php';
 require_once __DIR__ . '/../../../inc/qa_format_aa.php';
 require_once __DIR__ . '/../../../inc/qa_format_ab.php';
+require_once __DIR__ . '/../../../inc/qa_format_af.php';
 // Authorization is checked on EACH HTTP/AJAX request, using the current DB role.
 $qaActionPermissions = [
     'validasi_pemeriksa' => ['approval_pemeriksa'],
@@ -30,7 +32,7 @@ $qaActionPermissions = [
     'get_riwayat_validasi' => ['approval_pemeriksa', 'approval_penyetuju'],
     'get_riwayat_laporan_validasi' => ['approval_pemeriksa', 'approval_penyetuju'],
     'get_bbrau' => ['laporan_bbrau', 'kalibrasi'],
-    'get_history_print' => ['kalibrasi', 'laporan_hasil'],
+    'get_history_print' => ['kalibrasi', 'laporan_hasil', 'approval_pemeriksa', 'approval_penyetuju'],
     'foto_visual' => ['kalibrasi', 'laporan_hasil', 'approval_pemeriksa', 'approval_penyetuju'],
     'sertifikat_external' => ['kalibrasi', 'laporan_hasil', 'approval_pemeriksa', 'approval_penyetuju'],
     'simpan_laporan_transaksi' => ['masterdata'],
@@ -150,11 +152,13 @@ function build_hasil_snapshot_json($rawJson, $meta) {
 
     $payload = [
         'version' => 2,
+        'external_header' => $meta['external_header'] ?? [],
         'format' => (string)($meta['format'] ?? ''),
         'header' => [
             'no_part' => (string)($meta['no_part'] ?? ''),
             'no_laporan' => (string)($meta['no_laporan'] ?? ''),
             'jenis_laporan' => (string)($meta['jenis_laporan'] ?? ''),
+            'titik_standar_json' => (string)($meta['titik_standar_json'] ?? ''),
             'nama_part' => (string)($meta['nama_part'] ?? ''),
             'seksi_pemilik' => (string)($meta['seksi_pemilik'] ?? ''),
             'spesifikasi' => (string)($meta['spesifikasi'] ?? ''),
@@ -185,7 +189,9 @@ function build_hasil_snapshot_json($rawJson, $meta) {
         'foto_visual' => $meta['foto_visual'] ?? [],
     ];
 
-    return json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    // AF includes the Unicode minute mark; ASCII JSON preserves it in legacy latin1 tables.
+    $unicodeFlags = strtoupper((string)($meta['format'] ?? '')) === 'AF' ? 0 : JSON_UNESCAPED_UNICODE;
+    return json_encode($payload, $unicodeFlags | JSON_UNESCAPED_SLASHES);
 }
 
 function normalisasi_no_part($konek, $raw) {
@@ -386,7 +392,7 @@ function qaFormatZActual($raw, array $masters): ?array {
 
 function qaJenisLaporanDariFormat($format) {
     $format = strtoupper(trim((string)$format));
-    return in_array($format, ['L', 'M', 'R', 'U', 'V', 'X'], true) ? 'kalibrasi' : 'periksa';
+    return in_array($format, ['L', 'M', 'R', 'U', 'V', 'X', 'AE', 'AF'], true) ? 'kalibrasi' : 'periksa';
 }
 
 function qaFormatACADStandards($input, $format): ?array {
@@ -948,6 +954,10 @@ if ($action == 'simpan_qr_alat') {
 
 /* Migrasi: cek apakah standar alat import belum pernah disimpan. */
 function qaStandarMigrasiBelumDiisi($db, $no): bool {
+    $aeNo = mysqli_real_escape_string($db, $no);
+    $aeQuery = mysqli_query($db, "SELECT format_laporan FROM qa_part WHERE UPPER(TRIM(no_part))='$aeNo' LIMIT 1");
+    $aeMaster = $aeQuery ? mysqli_fetch_assoc($aeQuery) : null;
+    if ($aeMaster && strtoupper((string)$aeMaster['format_laporan']) === 'AE') return false;
     $q = @mysqli_query($db, "SHOW TABLES LIKE 'qa_migrasi_alat_meta'");
     if (!$q || mysqli_num_rows($q) === 0)
         return false;
@@ -1001,6 +1011,10 @@ if ($action === 'sertifikat_external') {
     if (!is_array($snapshot) || strtoupper((string)($snapshot['pelaksana_kalibrasi'] ?? '')) !== 'EXTERNAL' ||
         !is_string($filename) || !preg_match('/^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,79}_(?:[0-9]{8}|[0-9]{2}-[0-9]{2}-[0-9]{4})_[a-f0-9]{16}|[a-f0-9]{32})\.(pdf|jpg|png)$/', $filename, $match)) {
         http_response_code(404);
+        exit;
+    }
+    if (strtoupper((string)($snapshot['format'] ?? '')) === 'AE' && empty($_GET['raw'])) {
+        header('Location: cetak_laporan.php?ae_id=' . $id);
         exit;
     }
     $folder = realpath(__DIR__ . '/../../../images/sertifikat_vendor');
@@ -1304,7 +1318,7 @@ elseif ($action == 'restore_alat') {
         $no = normalisasi_no_part($konek, $_POST['no_part'] ?? '');
         $format = strtoupper(trim((string)($_POST['format_laporan'] ?? '')));
         $raw = (string)($_POST['titik_standar_json'] ?? '');
-        if ($no === '' || !preg_match('/^(?:[A-Z]|AA|AB|AC|AD)$/', $format))
+        if ($no === '' || !preg_match('/^(?:[A-Z]|AA|AB|AC|AD|AF)$/', $format))
             throw new Exception('No alat atau format tidak valid.');
         if (strlen($raw) > 200000)
             throw new Exception('Titik standar melebihi batas 200 KB.');
@@ -1346,11 +1360,13 @@ elseif ($action == 'restore_alat') {
             $points = qaFormatAAStandards($points);
         elseif ($format === 'AB')
             $points = qaFormatABStandards($points);
+        elseif ($format === 'AF')
+            $points = qaFormatAFStandards($points);
         elseif ($format === 'AC' || $format === 'AD')
             $points = qaFormatACADStandards($points, $format);
         if ($points === null)
             throw new Exception('Standar format ' . $format . ' belum lengkap atau tidak valid.');
-        $json = json_encode($points, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        $json = json_encode($points, ($format === 'AF' ? 0 : JSON_UNESCAPED_UNICODE) | JSON_INVALID_UTF8_SUBSTITUTE);
         if ($json === false)
             throw new Exception('Titik standar gagal diproses.');
         $v = mysqli_real_escape_string($konek, $no);
@@ -1383,6 +1399,12 @@ elseif ($action == 'restore_alat') {
     exit;
 } elseif ($action == 'simpan_alat') {
     try {
+        $registrationFormat = is_string($_POST['format_laporan'] ?? null) ? strtoupper(trim($_POST['format_laporan'])) : '';
+        $missingRegistration = qaRegistrationMissing($_POST, $registrationFormat);
+        if ($missingRegistration) {
+            echo json_encode(['status' => 'error', 'message' => 'Ada bagian yang belum diisi atau tidak valid: ' . implode(', ', $missingRegistration) . '.']);
+            exit;
+        }
         $no_part_raw = isset($_POST['no_part']) ? trim($_POST['no_part']) : '';
 
         if ($no_part_raw === '') {
@@ -1448,12 +1470,13 @@ elseif ($action == 'restore_alat') {
         $traceability = isset($_POST['traceability'])     ? mysqli_real_escape_string($konek, trim($_POST['traceability']))     : '';
         $format_laporan = isset($_POST['format_laporan'])   ? mysqli_real_escape_string($konek, trim($_POST['format_laporan']))   : '';
         $titik_standar_raw = isset($_POST['titik_standar_json']) ? (string)$_POST['titik_standar_json'] : '[]';
+        if (strtoupper($format_laporan) === 'AE') $titik_standar_raw = '[]';
         $titik_standar_json = mysqli_real_escape_string($konek, $titik_standar_raw);
         // No. Laporan dibuat otomatis setelah format dan tanggal laporan tervalidasi.
 
         // Registrasi mendukung Format A sampai Y
         $format_laporan = strtoupper(trim((string)$format_laporan));
-        $format_valid = array_merge(str_split('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), ['AA', 'AB', 'AC', 'AD']);
+        $format_valid = array_merge(str_split('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), ['AA', 'AB', 'AC', 'AD', 'AE', 'AF']);
         if (!in_array($format_laporan, $format_valid)) {
             echo json_encode(['status' => 'error', 'message' => 'Format laporan tidak valid.']);
             exit;
@@ -1511,6 +1534,15 @@ elseif ($action == 'restore_alat') {
                 exit;
             }
             $titik_standar_raw = json_encode($mastersAB, JSON_UNESCAPED_UNICODE);
+            $titik_standar_json = mysqli_real_escape_string($konek, $titik_standar_raw);
+        }
+        if ($format_laporan === 'AF') {
+            $mastersAF = qaFormatAFStandards(json_decode($titik_standar_raw, true));
+            if ($mastersAF === null) {
+                echo json_encode(['status' => 'error', 'message' => 'Format AF: lengkapi 3 standar penggaris dan 1 standar siku (derajat).']);
+                exit;
+            }
+            $titik_standar_raw = json_encode($mastersAF);
             $titik_standar_json = mysqli_real_escape_string($konek, $titik_standar_raw);
         }
         if ($format_laporan === 'AC' || $format_laporan === 'AD') {
@@ -1625,7 +1657,7 @@ elseif ($action == 'restore_alat') {
                 'titik_standar_json' => $titik_standar_raw, 'audit' => []
             ];
             // Format S/Z: satuan tersimpan di qa_part, sertakan juga di payload cetak langsung setelah registrasi.
-            if (in_array($formatUpper, ['S', 'Z', 'AA', 'AB', 'AC', 'AD'], true)) {
+            if (in_array($formatUpper, ['S', 'Z', 'AA', 'AB', 'AC', 'AD', 'AF'], true)) {
                 $registrationPrint['satuan'] = trim((string)($_POST['satuan'] ?? ''));
                 // Standar Toleransi pada footer S/Z harus ikut pada cetak registrasi.
                 $registrationPrint['toleransi_global'] = trim((string)($_POST['toleransi_global'] ?? ''));
@@ -1697,12 +1729,24 @@ elseif ($action == 'simpan_qa') {
         $hasil_raw = ($visualRusak || $externalCertificate) ? '[]' : (isset($_POST['hasil_json']) ? $_POST['hasil_json'] : '[]');
 
         // Update hasil mendukung Format A sampai Y
-        if (!in_array($format_laporan, array_merge(str_split('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), ['AA', 'AB', 'AC', 'AD']), true)) {
+        if (!in_array($format_laporan, array_merge(str_split('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), ['AA', 'AB', 'AC', 'AD', 'AE', 'AF']), true)) {
             echo json_encode(['status' => 'error', 'message' => 'Format laporan tidak valid.']);
             exit;
         }
 
+        $aeHeader = [];
         $tgl_pengecekan = date('Y-m-d');
+        if ($format_laporan === 'AE') {
+            if (!$externalCertificate || $visualRusak) {
+                echo json_encode(['status' => 'error', 'message' => 'Format AE khusus pelaksanaan External dengan sertifikat PDF.']);
+                exit;
+            }
+            $aeHeader = ['badan_kalibrasi' => trim((string)($_POST['badan_kalibrasi'] ?? ''))];
+            if ($aeHeader['badan_kalibrasi'] === '' || strlen($aeHeader['badan_kalibrasi']) > 250) {
+                echo json_encode(['status' => 'error', 'message' => 'Isi badan yang melakukan kalibrasi (maksimal 250 karakter).']);
+                exit;
+            }
+        }
         $jenis_laporan = strtolower(trim((string)($_POST['jenis_laporan'] ?? '')));
         if (!in_array($jenis_laporan, ['periksa', 'kalibrasi', 'verifikasi'], true)) {
             echo json_encode(['status' => 'error', 'message' => 'Jenis laporan wajib dipilih: Pemeriksaan, Verifikasi, atau Kalibrasi.']);
@@ -1732,6 +1776,10 @@ elseif ($action == 'simpan_qa') {
             echo json_encode(['status' => 'error', 'message' => 'Alat tidak ditemukan atau sudah tidak aktif.']);
             exit;
         }
+        if (strtoupper((string)($d_part['format_laporan'] ?? '')) === 'AE' && $format_laporan !== 'AE') {
+            echo json_encode(['status' => 'error', 'message' => 'Alat AE hanya dapat diproses dengan Format AE.']);
+            exit;
+        }
         $registryId = (int)($d_part['alat_registry_id'] ?? 0);
         if ($registryId <= 0) {
             $regTmp = qaGetRegistry($konek, $no_part);
@@ -1746,6 +1794,29 @@ elseif ($action == 'simpan_qa') {
             echo json_encode(['status' => 'error', 'message' => 'Nomor alat sedang tidak aktif dan tidak dapat digunakan untuk update hasil.']);
             exit;
         }
+        $titikStandarTransaksi = (string)($d_part['titik_standar_json'] ?? '[]');
+        if (!$visualRusak && !$externalCertificate && isset($_POST['titik_standar_json'])) {
+            if ($format_laporan !== strtoupper(trim((string)$d_part['format_laporan']))) {
+                echo json_encode(['status' => 'error', 'message' => 'Format standar tidak sesuai alat terdaftar.']);
+                exit;
+            }
+            try {
+                $oldPoints = json_decode($titikStandarTransaksi, true);
+                if (!is_array($oldPoints)) {
+                    throw new RuntimeException('Standar tersimpan tidak valid.');
+                }
+                $newPoints = qaEditableStandards($_POST['titik_standar_json'], $format_laporan, $oldPoints);
+                $titikStandarTransaksi = json_encode($newPoints, ($format_laporan === 'AF' ? 0 : JSON_UNESCAPED_UNICODE) | JSON_INVALID_UTF8_SUBSTITUTE);
+                $d_part['titik_standar_json'] = $titikStandarTransaksi;
+                if (isset($_POST['toleransi_global']) && trim((string)$_POST['toleransi_global']) !== '') {
+                    $d_part['toleransi_global'] = trim((string)$_POST['toleransi_global']);
+                }
+            } catch (RuntimeException $e) {
+                echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+                exit;
+            }
+        }
+        $titikStandarSql = mysqli_real_escape_string($konek, $titikStandarTransaksi);
         if (!$visualRusak && !$externalCertificate && $format_laporan === 'H') {
             if (strtoupper(trim((string)($d_part['format_laporan'] ?? ''))) !== 'H') {
                 echo json_encode(['status' => 'error', 'message' => 'Format hasil tidak sesuai dengan format alat terdaftar.']);
@@ -1764,6 +1835,22 @@ elseif ($action == 'simpan_qa') {
             if (!$withinH && $status_qa === 'OK') $status_qa = 'NOT GOOD';
         }
         if (!$visualRusak && !$externalCertificate) {
+        if ($format_laporan === 'AF') {
+            if (strtoupper(trim((string)($d_part['format_laporan'] ?? ''))) !== 'AF') {
+                echo json_encode(['status' => 'error', 'message' => 'Format tidak sesuai dengan master alat.']);
+                exit;
+            }
+            $mastersAF = qaFormatAFStandards(json_decode((string)($d_part['titik_standar_json'] ?? ''), true));
+            $actualAF = $mastersAF !== null ? qaFormatAFActual($hasil_raw, $mastersAF, $d_part['toleransi_global'] ?? '') : null;
+            if ($actualAF === null) {
+                echo json_encode(['status' => 'error', 'message' => 'Lengkapi hasil penggaris dalam mm dan siku dalam derajat (contoh 89°55′).']);
+                exit;
+            }
+            $hasil_raw = json_encode($actualAF);
+            if (!$manualNonactive && !in_array('', array_column($actualAF, 'status'), true)) {
+                $status_qa = in_array('NOT GOOD', array_column($actualAF, 'status'), true) ? 'NOT GOOD' : 'OK';
+            }
+        }
         if ($format_laporan === 'S' || $format_laporan === 'Z') {
             if (strtoupper(trim((string)($d_part['format_laporan'] ?? ''))) !== $format_laporan) {
                 echo json_encode(['status' => 'error', 'message' => 'Format hasil tidak sesuai dengan format alat terdaftar.']);
@@ -1776,7 +1863,7 @@ elseif ($action == 'simpan_qa') {
                 ? qaFormatSActual($hasil_raw, $mastersNew)
                 : qaFormatZActual($hasil_raw, $mastersNew));
             if ($actualNew === null) {
-                echo json_encode(['status' => 'error', 'message' => 'Format ' . $format_laporan . ': lengkapi hasil seluruh baris sesuai urutan dan standar saat registrasi.']);
+                echo json_encode(['status' => 'error', 'message' => 'Format ' . $format_laporan . ': lengkapi hasil seluruh baris sesuai urutan dan standar yang diisi.']);
                 exit;
             }
             $hasil_raw = json_encode($actualNew, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -1795,7 +1882,7 @@ elseif ($action == 'simpan_qa') {
             $standardsY = qaFormatYStandards(json_decode((string)($d_part['titik_standar_json'] ?? ''), true));
             $actualY = $standardsY !== null?qaFormatYActual($hasil_raw, $standardsY):null;
             if ($actualY === null) {
-                echo json_encode(['status' => 'error', 'message' => 'Format Y: lengkapi hasil SUHU dan HUMIDITY untuk semua baris sesuai standar dan toleransi registrasi.']);
+                echo json_encode(['status' => 'error', 'message' => 'Format Y: lengkapi hasil SUHU dan HUMIDITY untuk semua baris sesuai standar dan toleransi yang diisi.']);
                 exit;
             }
             $hasil_raw = json_encode($actualY, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -1814,7 +1901,7 @@ elseif ($action == 'simpan_qa') {
             $standardsX = qaFormatXStandards(json_decode((string)($d_part['titik_standar_json'] ?? ''), true));
             $actualX = $standardsX !== null ? qaFormatXActual($hasil_raw, $standardsX) : null;
             if ($actualX === null) {
-                echo json_encode(['status' => 'error', 'message' => 'Format X: lengkapi semua hasil ukur (5 pembacaan per baris Kestabilan, serta hasil setiap baris Maju/Mundur). Jumlah baris dan standar harus sesuai registrasi.']);
+                echo json_encode(['status' => 'error', 'message' => 'Format X: lengkapi semua hasil ukur (5 pembacaan per baris Kestabilan, serta hasil setiap baris Maju/Mundur). Jumlah baris harus sesuai alat terdaftar.']);
                 exit;
             }
             $hasil_raw = json_encode($actualX, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -1979,6 +2066,9 @@ elseif ($action == 'simpan_qa') {
             } else {
                 throw new Exception('Sertifikat wajib berupa PDF, JPG, atau PNG.');
             }
+            if ($format_laporan === 'AE' && $extension !== 'pdf') {
+                throw new Exception('Format AE wajib menggunakan sertifikat PDF.');
+            }
             $certificateDir = __DIR__ . '/../../../images/sertifikat_vendor';
             if (!is_dir($certificateDir) && !mkdir($certificateDir, 0750, true)) {
                 throw new Exception('Folder sertifikat tidak dapat dibuat.');
@@ -2007,7 +2097,8 @@ elseif ($action == 'simpan_qa') {
                 traceability='$traceability',
                 toleransi_global='$toleransi_global',
                 satuan='$satuan',
-                lokasi='$lokasi'
+                lokasi='$lokasi',
+                titik_standar_json='$titikStandarSql'
                 WHERE id='$alat_id' LIMIT 1";
             if (!$visualRusak && !$externalCertificate && !mysqli_query($konek, $update_master)) {
                 throw new Exception(mysqli_error($konek));
@@ -2024,6 +2115,7 @@ elseif ($action == 'simpan_qa') {
 
             $snapshot_json = build_hasil_snapshot_json($hasil_raw, [
                 'format' => $format_laporan,
+                'titik_standar_json' => $titikStandarTransaksi,
                 'no_part' => $no_part_final,
                 'no_laporan' => $no_laporan_raw,
                 'jenis_laporan' => $jenis_laporan,
@@ -2047,6 +2139,7 @@ elseif ($action == 'simpan_qa') {
                 'kode_warna' => $kode_warna,
                 'pelaksana_kalibrasi' => $pelaksana_kalibrasi,
                 'sertifikat_vendor' => $certificateFilename,
+                'external_header' => $aeHeader,
                 'visual_rusak' => $visualRusak,
                 'foto_visual' => $fotoVisualNames,
             ]);
@@ -2078,6 +2171,7 @@ elseif ($action == 'simpan_qa') {
                 'no_laporan' => $no_laporan_raw,
                 'jenis_laporan' => $jenis_laporan,
                 'pengecekan_id' => $pengecekan_id,
+                'tanggal_periksa' => $tgl_pengecekan,
                 'no_part_final' => $no_part_final,
                 'status_final' => $status_qa,
                 'visual_rusak' => $visualRusak,
@@ -2314,7 +2408,13 @@ if ($action === 'get_history_print') {
         }
         if ($m) {
             $format = strtoupper((string)($m['format_laporan'] ?? $format));
-            $tjs = (string)($m['titik_standar_json'] ?? '[]');
+            $tjs = (string)($h['titik_standar_json'] ?? ($raw['titik_standar_json'] ?? ''));
+            if ($tjs === '' && is_array($raw) && !isset($raw['header']) && $raw) {
+                $tjs = json_encode($raw, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            }
+            if ($tjs === '') {
+                $tjs = (string)($m['titik_standar_json'] ?? '[]');
+            }
             $masterRows = json_decode($tjs, true);
             if (is_array($masterRows)) {
                 if ($format === 'A') {
@@ -2402,6 +2502,15 @@ if ($action === 'get_history_print') {
         'titik_standar_json' => !empty($h['titik_standar_json']) ? $h['titik_standar_json'] : ($row['db_titik_standar_json'] ?? '')
     ];
 
+    if (strtoupper((string)($raw['format'] ?? '')) === 'AE') {
+        foreach (['nama_part', 'spesifikasi', 'resolusi', 'seksi_pemilik'] as $aeField) {
+            if (isset($h[$aeField])) $print[$aeField] = $h[$aeField];
+        }
+    }
+    $print['external_header'] = $raw['external_header'] ?? [];
+    $print['pengecekan_id'] = $id;
+    $print['sertifikat_url'] = !empty($raw['sertifikat_vendor']) ? 'proses_qa.php?action=sertifikat_external&raw=1&pengecekan_id=' . $id : '';
+    $print['pelaksana_kalibrasi'] = $raw['pelaksana_kalibrasi'] ?? '';
     $print['visual_rusak'] = !empty($raw['visual_rusak']);
     echo json_encode(['status' => 'success', 'print_data' => $print, 'audit' => $audit], JSON_UNESCAPED_UNICODE);
     exit;
@@ -2533,6 +2642,15 @@ if ($action === 'get_transaksi_detail') {
     $print = [
         'no_part' => $row['no_part'], 'no_alat' => $row['no_part'], 'nama_part' => $row['nama_part'] ?? ($h['nama_part'] ?? ''), 'nama_alat' => $row['nama_part'] ?? ($h['nama_part'] ?? ''), 'spesifikasi' => $row['spesifikasi'] ?? ($h['spesifikasi'] ?? ''), 'seksi_pemilik' => $row['seksi_pemilik'] ?? ($h['seksi_pemilik'] ?? ''), 'seksi' => $row['seksi_pemilik'] ?? ($h['seksi_pemilik'] ?? ''), 'metode' => $h['metode_uji'] ?? '', 'metode_uji' => $h['metode_uji'] ?? '', 'standar_uji' => $h['standar_uji'] ?? '', 'traceability' => $h['traceability'] ?? '', 'toleransi_global' => $h['toleransi_global'] ?? '', 'toleransi' => $h['toleransi_global'] ?? '', 'resolusi' => $h['resolusi'] ?? '', 'satuan' => $h['satuan'] ?? '', 'suhu' => $row['suhu'] ?? ($env['suhu'] ?? ''), 'kelembapan' => $row['kelembapan'] ?? ($env['kelembapan'] ?? ''), 'ketidakpastian' => $row['ketidakpastian'] ?? ($env['ketidakpastian'] ?? ''), 'confidence_level' => $row['confidence_level'] ?? ($env['confidence_level'] ?? ''), 'keterangan' => $row['keterangan'] ?? ($ft['keterangan'] ?? ''), 'format' => $row['format_laporan'] ?? ($raw['format'] ?? ''), 'hasil_array' => $rows, 'tanggal_periksa' => $row['tanggal_pengecekan'], 'jadwal_berikutnya' => (qaNormalizeFinalStatus($row['status_kalibrasi'] ?? '') === 'OK' ? $row['periode_berikutnya'] : null), 'operator' => $row['operator'] ?? ($ft['operator'] ?? $row['created_by']), 'petugas' => $row['created_by'], 'foreman' => $pemeriksa, 'supervisor' => $penyetuju, 'pemeriksa' => $pemeriksa, 'penyetuju' => $penyetuju, 'tanggal_validasi_pemeriksa' => $tanggal_validasi_pemeriksa, 'tanggal_validasi_penyetuju' => $tanggal_validasi_penyetuju, 'validasi_pemeriksa_at' => $tanggal_validasi_pemeriksa, 'validasi_penyetuju_at' => $tanggal_validasi_penyetuju, 'signature_pembuat' => true, 'signature_pemeriksa' => $pOk, 'signature_penyetuju' => $sOk, 'nomor_pengecekan' => $row['nomor_pengecekan'], 'status_final' => qaNormalizeFinalStatus($row['status_kalibrasi'] ?? ''), 'keputusan' => qaNormalizeFinalStatus($row['status_kalibrasi'] ?? ''), 'status_validasi' => $row['status_validasi'], 'audit' => $audit, 'no_gambar' => $no_gambar_print, 'no_laporan' => (($row['no_laporan'] ?? '') !== '' ? $row['no_laporan'] : $row['nomor_pengecekan']), 'jenis_laporan' => strtolower(trim((string)($row['jenis_laporan'] ?? ''))), 'titik_standar_json' => !empty($h['titik_standar_json']) ? $h['titik_standar_json'] : ($row['db_titik_standar_json'] ?? ''), 'type' => $row['type'] ?? ($h['type'] ?? '')
     ];
+    if (strtoupper((string)($raw['format'] ?? '')) === 'AE') {
+        foreach (['nama_part', 'spesifikasi', 'resolusi', 'seksi_pemilik'] as $aeField) {
+            if (isset($h[$aeField])) $print[$aeField] = $h[$aeField];
+        }
+    }
+    $print['external_header'] = $raw['external_header'] ?? [];
+    $print['pengecekan_id'] = $id;
+    $print['sertifikat_url'] = !empty($raw['sertifikat_vendor']) ? 'proses_qa.php?action=sertifikat_external&raw=1&pengecekan_id=' . $id : '';
+    $print['pelaksana_kalibrasi'] = $raw['pelaksana_kalibrasi'] ?? '';
     $print['visual_rusak'] = !empty($raw['visual_rusak']);
     $print['external_certificate'] = !empty($raw['sertifikat_vendor']);
     $visualPhotoCount = !empty($raw['visual_rusak']) && is_array($raw['foto_visual'] ?? null) ? min(3, count($raw['foto_visual'])) : 0;

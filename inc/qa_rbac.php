@@ -7,6 +7,8 @@
  */
 function qaRbacCatalog() {
     return [
+        'serah_terima' => ['Serah Terima Seksi', 'Menyerahkan alat dan mengonfirmasi penerimaan kembali'],
+        'serah_terima_qa' => ['Penerimaan QA', 'Menerima dan mengembalikan alat secara fisik'],
         'kalibrasi' => ['QA Kalibrasi', 'Cek / daftar alat, Update Hasil, dan cetak laporan alat'],
         'pengajuan_jadwal' => ['Validasi Jadwal', 'Mengajukan validasi jadwal bulanan dan harian'],
         'approval_pemeriksa' => ['Validasi', 'Memeriksa hasil kalibrasi dan jadwal (tahap Pemeriksa)'],

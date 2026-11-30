@@ -8,7 +8,6 @@ if (empty($_SESSION['login'])) {
 }
 include '../../inc/inc_koneksi.php';
 require_once __DIR__ . '/../../inc/qa_rbac.php';
-require_once __DIR__ . '/../../inc/qa_seksi_akses.php';
 if (empty($_SESSION['qa_user_admin_csrf']) || !hash_equals((string)$_SESSION['qa_user_admin_csrf'], (string)($_POST['qa_user_csrf'] ?? ''))) {
     http_response_code(403);
     exit('Token keamanan user tidak valid. Refresh halaman.');
@@ -106,56 +105,6 @@ if (!$test || mysqli_num_rows($test) === 0) {
     echo json_encode(['status' => 'error', 'message' => 'Custom Role tidak ditemukan atau tidak aktif.']);
     exit;
 }
-if (!qaSeksiAksesReady($konek)) {
-    echo json_encode(['status' => 'error', 'message' => 'Import SQL akses seksi dahulu.']);
-    exit;
-}
-$requestedSeksi = $_POST['qa_seksi_akses'] ?? [];
-if (!is_array($requestedSeksi)) {
-    echo json_encode(['status' => 'error', 'message' => 'Pilihan seksi tidak valid.']);
-    exit;
-}
-foreach ($requestedSeksi as $item)
-    if (!is_string($item)) {
-    echo json_encode(['status' => 'error', 'message' => 'Pilihan seksi tidak valid.']);
-    exit;
-}
-$requestedSeksi = array_values(array_unique(array_map('trim', $requestedSeksi)));
-$validSeksi = [];
-$qSek = mysqli_query($konek, "SELECT nama_seksi FROM qa_seksi_master UNION SELECT DISTINCT seksi_pemilik AS nama_seksi FROM qa_part WHERE seksi_pemilik IS NOT NULL AND TRIM(seksi_pemilik)<>''");
-if ($qSek)
-    while ($row = mysqli_fetch_assoc($qSek))
-        $validSeksi[strtoupper($row['nama_seksi'])] = $row['nama_seksi'];
-foreach ($requestedSeksi as $sec)
-    if (!isset($validSeksi[strtoupper($sec)])) {
-    echo json_encode(['status' => 'error', 'message' => 'Seksi QA tidak dikenal.']);
-    exit;
-}
-function qaSaveUserSeksi($db, $uid, $sections) {
-    if (!mysqli_query($db, 'LOCK TABLES qa_user_seksi_akses WRITE'))
-        return false;
-    try {
-        $st = $db->prepare('DELETE FROM qa_user_seksi_akses WHERE uid=?');
-        if (!$st)
-            return false;
-        $st->bind_param('s', $uid);
-        if (!$st->execute())
-            return false;
-        $st->close();
-        $st = $db->prepare('INSERT INTO qa_user_seksi_akses (uid,nama_seksi) VALUES (?,?)');
-        if (!$st)
-            return false;
-        foreach ($sections as $sec) {
-            $st->bind_param('ss', $uid, $sec);
-            if (!$st->execute())
-                return false;
-        }
-        $st->close();
-        return true;
-    } finally {
-        mysqli_query($db, 'UNLOCK TABLES');
-    }
-}
 if ($status === 'tambah') {
     if ($uid === '' || $uname === '' || trim((string)($_POST['input_upwd'] ?? '')) === '') {
         echo json_encode(['status' => 'error', 'message' => 'ID, Nama, dan Password wajib diisi.']);
@@ -180,10 +129,6 @@ if ($status === 'tambah') {
         echo json_encode(['status' => 'error', 'message' => 'User tersimpan tetapi Custom Role gagal dipasang. Edit kembali user ini.']);
         exit;
     }
-    if ($ok && !qaSaveUserSeksi($konek, $uid, array_map(fn ($x) => $validSeksi[strtoupper($x)], $requestedSeksi))) {
-        echo json_encode(['status' => 'error', 'message' => 'User tersimpan, tetapi akses seksinya gagal. Edit kembali user.']);
-        exit;
-    }
     echo json_encode($ok?['status' => 'success', 'message' => 'User berhasil ditambahkan.']:['status' => 'error', 'message' => $err?:'Gagal menambahkan user.']);
     exit;
 }
@@ -200,10 +145,6 @@ if ($status === 'edit') {
     $stmt->close();
     if ($ok && !qaRbacSetUserRole($konek, $uidOld, $customRoleId)) {
         echo json_encode(['status' => 'error', 'message' => 'Data user berubah tetapi pemetaan Custom Role gagal. Silakan edit kembali.']);
-        exit;
-    }
-    if ($ok && !qaSaveUserSeksi($konek, $uidOld, array_map(fn ($x) => $validSeksi[strtoupper($x)], $requestedSeksi))) {
-        echo json_encode(['status' => 'error', 'message' => 'User berubah, tetapi akses seksinya gagal. Edit kembali user.']);
         exit;
     }
     echo json_encode($ok?['status' => 'success', 'message' => 'User berhasil diperbarui.']:['status' => 'error', 'message' => $err?:'Gagal memperbarui user.']);

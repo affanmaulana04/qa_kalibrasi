@@ -33,7 +33,8 @@ $can_csv = qaRbacCan($konek, 'upload_master');
 $can_schedule_submit = qaRbacCan($konek, 'pengajuan_jadwal');
 $can_schedule_validation = qaRbacCanAny($konek, ['jadwal_bulanan_internal', 'jadwal_bulanan_external']) || $can_daily || $can_schedule_submit || $can_pemeriksa || $can_penyetuju;
 $can_manage_tables = $can_users || $can_mail || $can_calendar || $can_csv || $can_schedule_validation;
-$can_qa = $can_pembuat || $can_pemeriksa || $can_penyetuju || $can_master;
+$can_st = qaRbacCanAny($konek, ['serah_terima', 'serah_terima_qa']);
+$can_qa = $can_st || $can_pembuat || $can_pemeriksa || $can_penyetuju || $can_master;
 $can_reports = $can_bbrau || $can_monthly || $can_daily || $can_results;
 ?>
 <!DOCTYPE html>
@@ -274,6 +275,7 @@ $can_reports = $can_bbrau || $can_monthly || $can_daily || $can_results;
                     <?php endif; ?>
                     <?php if ($can_qa): ?>
                     <li><a href="#">QA (Kalibrasi Alat)</a><ul class="dropdown-menu">
+                        <?php if ($can_st): ?><li><a href="modul/qa/serah_terima/serah_terima.php">Serah Terima Alat Ukur</a></li><?php endif; ?>
                         <?php if ($can_pembuat): ?><li><a href="modul/qa/kalibrasi/cek_alat.php">Check / Update QA Alat</a></li><?php endif; ?>
                         <?php if ($can_pemeriksa || $can_penyetuju): ?><li><a href="modul/qa/approval/transaksi_kalibrasi.php">Transaksi Kalibrasi</a></li><?php endif; ?>
                         <?php if ($can_master): ?><li><a href="modul/qa/masterdata/masterdata.php">Master Data QA</a></li><?php endif; ?>
@@ -308,7 +310,7 @@ $can_reports = $can_bbrau || $can_monthly || $can_daily || $can_results;
                             </ul>
                         </li>
                         <li>
-                        <a href="logout.php" onclick="return confirm('Apakah Anda Yakin Ingin Keluar?')">Logout</a>
+                        <a href="logout.php" onclick="return">Logout</a>
                     </li>
                     </ul>
                 </div>

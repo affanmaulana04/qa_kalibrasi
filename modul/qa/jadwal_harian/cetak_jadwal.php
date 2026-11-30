@@ -192,23 +192,41 @@ foreach ($jadwalRows as $r) {
                 text-align: left !important;
                 padding-left: 5px !important;
             }
+            .schedule-header {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) 300px;
+                align-items: start;
+                border-bottom: 2px solid #000;
+                padding-bottom: 5px;
+                margin-bottom: 5px;
+            }
+            .schedule-heading {
+                grid-area: 1 / 1 / 2 / 3;
+                text-align: center;
+            }
+            .schedule-approval {
+                grid-area: 1 / 2;
+            }
+            .schedule-date {
+                margin-bottom: 5px;
+            }
+            .schedule-page {
+                text-align: right;
+                font-weight: bold;
+            }
             .header-title {
                 font-size: 20px;
                 font-weight: bold;
-                text-align: center;
-                margin: 15px 0;
+                margin-top: 5px;
             }
             .pt-title {
                 font-weight: bold;
-                text-align: center;
                 font-size: 13px;
-                margin-top: -5px;
             }
             .sign-box {
                 border: 1px solid #000;
-                width: 300px;
+                width: 100%;
                 text-align: center;
-                float: right;
                 margin-bottom: 10px;
             }
             .sign-box th {
@@ -275,13 +293,13 @@ foreach ($data_per_seksi as $seksi => $items) {
         $hal_ke = $idx + 1;
         ?>
             <div class="a4-landscape">
-            <div class="pt-title">PT. SURYA TOTO INDONESIA Tbk.</div>
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #000; padding-bottom: 5px; margin-bottom: 5px;">
-                <div style="width: 70%;">
+            <div class="schedule-header">
+                <div class="schedule-heading">
+                    <div class="pt-title">PT. SURYA TOTO INDONESIA Tbk.</div>
                     <div class="header-title">JADUAL KALIBRASI HARIAN</div>
                 </div>
-                <div style="width: 30%;">
-                    <div style="margin-bottom: 5px;">Tanggal , <?php echo $tgl_indo; ?></div>
+                <div class="schedule-approval">
+                    <div class="schedule-date">Tanggal , <?php echo $tgl_indo; ?></div>
                     <table class="sign-box">
                         <tr>
                             <th width="33%">DIBUAT</th>
@@ -299,7 +317,7 @@ foreach ($data_per_seksi as $seksi => $items) {
                             <th>MANAGER</th>
                         </tr>
                     </table>
-                    <div style="clear:both; text-align:right; font-weight:bold;">HAL : <?php echo $hal_ke; ?> / <?php echo $total_hal; ?></div>
+                    <div class="schedule-page">HAL : <?php echo $hal_ke; ?> / <?php echo $total_hal; ?></div>
                 </div>
             </div>
             <div style="font-weight:bold; margin-bottom: 5px; font-size:12px;">SEKSI : <?php echo strtoupper($seksi); ?></div>

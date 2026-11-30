@@ -22,7 +22,7 @@ function qaMigCatalog(): array {
         'V' => 'Sigmat Digital', 'W' => 'Bevel protractor', 'X' => 'Dial Indicator',
         'Y' => 'Hygro Thermometer', 'Z' => 'Blow Timer', 'AA' => 'pH Meter',
         'AB' => 'Electric Driver', 'AC' => 'Tang Ampere digital',
-        'AD' => 'Barrel Temperature'
+        'AD' => 'Barrel Temperature', 'AE' => 'Kalibrasi External', 'AF' => 'Penggaris Siku'
     ];
 }
 function qaMigAliases(): array {
@@ -496,7 +496,7 @@ function qaMigPlan(mysqli $db, array $data): array {
         $e = [];
         if ($no === '' || $m['NAMA_ALAT'] === '' || $m['SEKSI_PEMILIK'] === '')
             $e[] = 'No. Alat, Nama Alat, dan Seksi wajib diisi.';
-        $formatValid = (bool)preg_match('/^(?:[A-Z]|AA|AB|AC|AD)$/', $m['FORMAT_FINAL']);
+        $formatValid = (bool)preg_match('/^(?:[A-Z]|AA|AB|AC|AD|AE|AF)$/', $m['FORMAT_FINAL']);
         if (!$formatValid)
             $e[] = 'Nama alat pada baris ' . $m['_row'] . ' tidak dikenali, Silahkan Pilih Format A-Z jika ada format yang sama.';
         if (isset($seen[$no]))

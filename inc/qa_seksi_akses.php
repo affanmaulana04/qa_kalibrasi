@@ -3,25 +3,40 @@ require_once __DIR__ . '/qa_rbac.php';
 
 function qaSeksiAksesReady($db) {
     static $ready = null;
-    if ($ready !== null)
+    if ($ready !== null) {
         return $ready;
-    $q = @mysqli_query($db, "SHOW TABLES LIKE 'qa_user_seksi_akses'");
-    return $ready = ($q && mysqli_num_rows($q) > 0);
+    }
+    $q = mysqli_query($db, "SHOW TABLES LIKE 'qa_st_role_seksi'");
+    return $ready = (qaRbacReady($db) && $q && mysqli_num_rows($q) > 0);
 }
 function qaSeksiAkses($db, $uid = null) {
-    if (qaRbacIsAdmin($db) && $uid === null)
-        return null; // null = admin, semua seksi
+    if (qaRbacIsAdmin($db) && $uid === null) {
+        return null;
+    }
     $uid = $uid === null ? (string)($_SESSION['userid'] ?? '') : (string)$uid;
-    if ($uid === '' || !qaSeksiAksesReady($db))
+    if ($uid === '' || !qaSeksiAksesReady($db)) {
         return [];
+    }
     static $cache = [];
-    if (array_key_exists($uid, $cache))
+    if (array_key_exists($uid, $cache)) {
         return $cache[$uid];
-    $stmt = $db->prepare('SELECT nama_seksi FROM qa_user_seksi_akses WHERE uid=?');
-    if (!$stmt)
+    }
+    $stmt = $db->prepare("SELECT DISTINCT TRIM(s.nama_seksi) AS nama_seksi
+        FROM qa_user_roles a
+        JOIN qa_roles r ON r.id=a.role_id AND r.aktif=1
+        JOIN `user` u ON u.uid=a.uid
+        JOIN qa_st_role_seksi s ON s.role_id=r.id
+        WHERE a.uid=? AND UPPER(COALESCE(u.block,'N'))<>'Y'
+          AND TRIM(s.nama_seksi)<>''
+        ORDER BY nama_seksi");
+    if (!$stmt) {
         return [];
+    }
     $stmt->bind_param('s', $uid);
-    $stmt->execute();
+    if (!$stmt->execute()) {
+        $stmt->close();
+        return [];
+    }
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
     return $cache[$uid] = array_column($rows, 'nama_seksi');

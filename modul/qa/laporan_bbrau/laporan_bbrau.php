@@ -43,6 +43,12 @@ function jenisCheckBbrau($row) {
         return 'Pemeriksaan';
     return 'Kalibrasi';
 }
+function pelaksanaanBbrau($row) {
+    if (!$row) return '';
+    if (!empty($row['migrasi_excel'])) return $row['pelaksanaan_migrasi'] ?: 'INTERNAL';
+    $snapshot = json_decode((string)($row['hasil_json'] ?? ''), true);
+    return is_array($snapshot) && strtoupper((string)($snapshot['pelaksana_kalibrasi'] ?? '')) === 'EXTERNAL' ? 'EXTERNAL' : 'INTERNAL';
+}
 function firstNonEmpty($row, $keys, $def = '') {
     foreach ($keys as $k) {
         if (isset($row[$k]) && trim((string)$row[$k]) !== '')
@@ -684,7 +690,7 @@ $type = $alat?firstNonEmpty($alat, ['type', 'tipe']):'';
                             <td><?= h($r?normStatus($r['status_kalibrasi'] ?? ''):'')?></td>
                             <td><?= h($r?($r['operator'] ?? $r['created_by'] ?? ''):'')?></td>
                             <td><?= h($r?($r['nama_pemeriksa'] ?? ''):'')?></td>
-                            <td><?= h($r?(!empty($r['migrasi_excel'])?($r['pelaksanaan_migrasi']?:'INTERNAL'):'INTERNAL'):'')?></td>
+                            <td><?= h(pelaksanaanBbrau($r))?></td>
                             <td><?= h($r?($r['keterangan'] ?? ''):'')?></td>
                         </tr><?php endfor;?>
  </tbody>

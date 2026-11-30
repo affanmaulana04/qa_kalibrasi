@@ -44,8 +44,8 @@ try {
         ? ' LEFT JOIN qa_user_roles ur ON ur.uid=u.uid LEFT JOIN qa_roles r ON r.id=ur.role_id '
         : '';
     $roleLabel = $hasRoles
-        ? "CASE WHEN ur.uid IS NOT NULL THEN COALESCE(NULLIF(r.nama_role,''),'Role Tidak Aktif') WHEN u.admin='Y' THEN 'Admin QA' ELSE CONCAT('Legacy: ',COALESCE(u.role,'')) END"
-        : "CASE WHEN u.admin='Y' THEN 'Admin QA' ELSE CONCAT('Legacy: ',COALESCE(u.role,'')) END";
+        ? "CASE WHEN ur.uid IS NOT NULL THEN COALESCE(NULLIF(r.nama_role,''),'Role Tidak Aktif') WHEN u.admin='Y' THEN 'Admin QA' ELSE CONCAT(COALESCE(u.role,'')) END"
+        : "CASE WHEN u.admin='Y' THEN 'Admin QA' ELSE CONCAT(COALESCE(u.role,'')) END";
 
     $totalQuery = mysqli_query($konek, 'SELECT COUNT(*) AS total FROM `user`');
     if (!$totalQuery) {

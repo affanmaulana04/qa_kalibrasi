@@ -12,6 +12,7 @@ qaRbacRequireAny($konek, ['kalibrasi', 'approval_pemeriksa', 'approval_penyetuju
 <html lang="id">
 <head>
 <meta charset="UTF-8">
+<script src="../../../js/qa_format_af.js"></script>
 <title>Laporan Pemeriksaan Gauge</title>
 <style>
 @page {
@@ -67,6 +68,21 @@ html, body {
     font-weight: bold;
     font-size: 8px;
 }
+.title-row-a {
+    display: grid;
+    grid-template-columns: 68% 32%;
+    align-items: center;
+    margin-top: 3px;
+    padding-block: 1px;
+}
+.title-a {
+    grid-area: 1 / 1 / 2 / 3;
+}
+.title-row-a .date-box {
+    grid-area: 1 / 2;
+    width: auto;
+    padding-inline: 1px;
+}
 .header {
     width: 100%;
     border-collapse: collapse;
@@ -76,6 +92,9 @@ html, body {
     border: 1px solid #000;
     vertical-align: top;
     padding: 3px 4px;
+}
+.header-a > tbody > tr > td:not(.approval) {
+    border: 0;
 }
 .info {
     width: 100%;
@@ -453,6 +472,12 @@ html, body {
 .top-o { width:196mm; margin:0 auto 1mm; display:grid; grid-template-columns:146mm 50mm; align-items:stretch; }
 .lefthead-o { min-width:0; padding-top:5mm; }
 .title-o { text-align:center; font:15pt Arial,sans-serif; font-weight:bold; padding:2mm 0 3mm; }
+/* The approval column occupies 50 mm of the 196 mm header. Center the
+   title across both columns while keeping the metadata and approval in place. */
+.title-h, .title-i, .title-o, .title-p, .title-q {
+    position: relative;
+    left: 25mm;
+}
 .datebox-o { width:50mm; font-size:7pt; align-self:start; }
 .datebox-o table, .head-o table, .detail-o table, .sign-o table { border-collapse:collapse; width:100%; table-layout:fixed; }
 .datebox-o td, .datebox-o th, .head-o td, .detail-o td, .grid-o th, .grid-o td, .sign-o td, .sign-o th { border:0.25mm solid #000; padding:0.6mm 1mm; vertical-align:middle; }
@@ -671,6 +696,12 @@ html, body {
 /* Header cleanup: tanggal di atas tanda tangan tidak dibox; metadata header tanpa grid. */
 .datebox-p table tr:first-child td, .datebox-o table tr:first-child td, .datebox-q table tr:first-child td, .datebox-t table tr:first-child td { border:0 !important; text-align:left; padding-bottom:1.5mm; }
 .head-p td, .head-o td, .head-q td, .head-t td { border:0 !important; }
+td.qa-header-colon {
+    text-align: left !important;
+    vertical-align: top !important;
+    padding-left: calc(0.7mm + 0.75em) !important;
+    text-indent: -0.75em;
+}
 .sign-h-table tr:nth-child(2) td, .sign-head-i tr:nth-child(2) td { height:16mm !important; }
 .datebox-p table tr:nth-child(2) td, .datebox-o table tr:nth-child(2) td, .datebox-q table tr:nth-child(2) td, .datebox-t table tr:nth-child(2) td { height:22mm !important; }
 
@@ -1033,9 +1064,165 @@ html, body {
 </div>
 
 <div id="report"></div>
+<script src="../../../js/vendor/pdf-lib.min.js"></script>
+<script>
+(function () {
+    'use strict';
+    const text = v => String(v == null ? '' : v).trim();
+    const date = v => text(v).slice(0, 10).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3-$2-$1') || '-';
+    window.qaBuildExternalAE = async function (data, certificateBytes) {
+        const {PDFDocument, StandardFonts, rgb} = PDFLib;
+        const doc = await PDFDocument.create();
+        const font = await doc.embedFont(StandardFonts.Helvetica);
+        const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+        const page = doc.addPage([595.28, 841.89]);
+        const safe = v => text(v).replace(/[\u2010-\u2015]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[^\x20-\x7e\xa0-\xff\n]/g, '?');
+        const draw = (v, x, y, size = 10, weight = font) => page.drawText(safe(v), {x, y, size, font: weight, color: rgb(0, 0, 0)});
+        const line = (x, y, x2, y2) => page.drawLine({start: {x, y}, end: {x: x2, y: y2}, thickness: 0.6});
+        const wrap = (v, max, size = 10, weight = font) => {
+            const result = [];
+            let current = '';
+            for (const ch of safe(v || '-')) {
+                if (ch === '\n' || weight.widthOfTextAtSize(current + ch, size) > max) {
+                    result.push(current); current = ch === '\n' ? '' : ch;
+                } else current += ch;
+            }
+            result.push(current); return result;
+        };
+        const block = (v, x, y, width, size = 10, weight = font) => {
+            const rows = wrap(v, width, size, weight);
+            rows.forEach((row, i) => draw(row, x, y - i * (size + 4), size, weight));
+            return y - rows.length * (size + 4);
+        };
+        const center = (v, y, size, weight = font) => draw(v, (595.28 - weight.widthOfTextAtSize(safe(v), size)) / 2, y, size, weight);
+        page.drawRectangle({x: 28, y: 28, width: 539.28, height: 785.89, borderWidth: 1, color: rgb(1, 1, 1)});
+        center('PT. SURYA TOTO INDONESIA Tbk.', 791, 11, bold);
+        center('LAMPIRAN HASIL KALIBRASI EKSTERNAL', 751, 15, bold);
+        const header = data.external_header || {};
+        let y = 708;
+        const fields = [
+            ['NO. LAPORAN', data.no_laporan], ['NAMA ALAT', data.nama_part || data.nama_alat],
+            ['NO. ALAT', data.no_part || data.no_alat], ['SPESIFIKASI', data.spesifikasi],
+            ['RESOLUSI', data.resolusi], ['SEKSI', data.seksi_pemilik || data.seksi],
+            ['BADAN YANG KALIBRASI', header.badan_kalibrasi],
+            ['TANGGAL KALIBRASI', date(data.tanggal_periksa)],
+            ['JENIS LAPORAN', data.jenis_laporan === 'periksa' ? 'PEMERIKSAAN' : text(data.jenis_laporan).toUpperCase()],
+            ['KEPUTUSAN QA', data.keputusan || data.status_final],
+            ['PERIKSA BERIKUTNYA', /^(OK|GOOD)$/i.test(text(data.status_final || data.keputusan)) ? date(data.jadwal_berikutnya) : '-']
+        ];
+        for (const [label, value] of fields) {
+            draw(label, 44, y, 9, bold); draw(':', 199, y);
+            y = block(value, 211, y, 336) - 7;
+        }
+        line(44, y + 5, 551, y + 5);
+        draw('KETERANGAN', 44, y - 15, 9, bold);
+        y = block(data.keterangan || '-', 44, y - 35, 507, 9);
+        if (y < 210) throw new Error('Isi header atau keterangan terlalu panjang untuk halaman pembuka. Ringkas data lalu coba kembali.');
+        const sx = 238, sy = 65, cw = 104, top = 178;
+        draw('TANGERANG, ' + date(data.tanggal_periksa), sx, top + 14, 9);
+        ['DIBUAT', 'DIPERIKSA', 'DISETUJUI'].forEach((label, i) => {
+            page.drawRectangle({x: sx + i * cw, y: sy, width: cw, height: top - sy, borderWidth: 0.6, color: rgb(1, 1, 1)});
+            draw(label, sx + i * cw + 8, top - 15, 9);
+            line(sx + i * cw, top - 23, sx + (i + 1) * cw, top - 23);
+            const enabled = i === 0 ? data.signature_pembuat !== false : !!data[i === 1 ? 'signature_pemeriksa' : 'signature_penyetuju'];
+            const name = i === 0 ? (data.operator || data.petugas) : i === 1 ? (data.pemeriksa || data.foreman) : (data.penyetuju || data.supervisor);
+            if (enabled) {
+                const names = wrap(name, cw - 12, 8).slice(0, 2);
+                names.forEach((n, j) => {
+                const x = sx + i * cw + (cw - font.widthOfTextAtSize(safe(n), 8)) / 2;
+                draw(n, x, sy + 46 - j * 10, 8);
+            });
+                const stamp = i === 0 ? data.tanggal_periksa : data[i === 1 ? 'tanggal_validasi_pemeriksa' : 'tanggal_validasi_penyetuju'];
+                if (stamp) {
+                    const tanggal = date(stamp);
+                    const x = sx + i * cw + (cw - font.widthOfTextAtSize(safe(tanggal), 8)) / 2;
+                    draw(tanggal, x, sy + 22, 8);
+                }            
+            }
+            line(sx + i * cw, sy + 17, sx + (i + 1) * cw, sy + 17);
+            draw(['PETUGAS', 'PEMERIKSA', 'PENYETUJU'][i], sx + i * cw + 8, sy + 5, 8);
+        });
+        const kodeDokumen = 'STIS-CMFG4-07';
+        const ujungKanan = sx + 3 * cw;
+        draw(
+            kodeDokumen,
+            ujungKanan - font.widthOfTextAtSize(kodeDokumen, 8),
+            38,
+            8
+        );        if (certificateBytes) {
+            const vendor = await PDFDocument.load(certificateBytes);
+            const pages = await doc.copyPages(vendor, vendor.getPageIndices());
+            if (!pages.length) throw new Error('Sertifikat PDF tidak memiliki halaman.');
+            pages.forEach(p => doc.addPage(p));
+        }
+        return doc.save();
+    };
+    window.qaRenderExternalAE = async function (payload, id) {
+        const root = document.getElementById('report');
+        document.querySelector('.no-print').style.display = 'none';
+        root.innerHTML = '<p style="padding:20px;font-size:14px;">Menyiapkan lampiran dan sertifikat...</p>';
+        try {
+            let data = payload;
+            if (id) {
+                const response = await fetch('proses_qa.php?action=get_history_print', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                    body: new URLSearchParams({pengecekan_id: id})
+                });
+                const result = await response.json();
+                if (!response.ok || result.status !== 'success') throw new Error(result.message || 'Tidak dapat membaca transaksi.');
+                data = result.print_data;
+            }
+            if (!data || text(data.format || data.format_laporan).toUpperCase() !== 'AE') throw new Error('Transaksi bukan Format AE.');
+            let bytes = null;
+            if (data.sertifikat_url) {
+                const response = await fetch(data.sertifikat_url, {credentials: 'same-origin'});
+                if (!response.ok || !/application\/pdf/i.test(response.headers.get('Content-Type') || '')) throw new Error('Sertifikat PDF tidak dapat diakses.');
+                bytes = await response.arrayBuffer();
+            } else if (data.external_certificate) throw new Error('Sertifikat tidak tersedia.');
+            const pdf = await window.qaBuildExternalAE(data, bytes);
+            const url = URL.createObjectURL(new Blob([pdf], {type: 'application/pdf'}));
+            root.replaceChildren();
+            const toolbar = document.querySelector('.no-print');
+            const print = toolbar.querySelector('button');
+            const save = document.createElement('a');
+            save.href = url;
+            save.download = (text(data.no_part).replace(/[^A-Za-z0-9._-]/g, '_') || 'alat') + '_AE_' + date(data.tanggal_periksa) + '.pdf';
+            save.hidden = true;
+            root.append(save);
+            print.disabled = true;
+            toolbar.style.display = '';
+            print.onclick = () => {
+                try { viewer.contentWindow.focus(); viewer.contentWindow.print(); }
+                catch (_) { save.click(); }
+            };
+            const viewer = document.createElement('iframe'); viewer.title = 'Lampiran hasil kalibrasi eksternal dan sertifikat';
+            viewer.addEventListener('load', () => { print.disabled = false; }, {once: true});
+            viewer.src = url; viewer.style.cssText = 'width:100%;height:calc(100vh - 62px);border:0;background:#fff';
+            root.append(viewer);
+            window.addEventListener('pagehide', () => URL.revokeObjectURL(url), {once: true});
+        } catch (error) {
+            root.replaceChildren();
+            const message = document.createElement('p'); message.style.cssText = 'padding:20px;font-size:14px;';
+            message.textContent = 'PDF AE gagal dibuat. ' + error.message + ' Pastikan sertifikat berupa PDF yang valid dan tidak diproteksi password.';
+            const toolbar = document.querySelector('.no-print');
+            toolbar.style.display = '';
+            toolbar.querySelector('button').disabled = true;
+            root.append(message);
+        }
+    };
+})();
+
+</script>
+
 
 <script>
 (function () {
+    const aeId = new URLSearchParams(location.search).get('ae_id');
+    if (aeId && /^\d+$/.test(aeId)) {
+        qaRenderExternalAE(null, aeId);
+        return;
+    }
     const raw = <?php if (isset($qaReportPayload)): ?><?= json_encode(json_encode($qaReportPayload, JSON_INVALID_UTF8_SUBSTITUTE), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE)?><?php else: ?>sessionStorage.getItem('cetak_data')<?php endif; ?>;
 
     if (!raw) {
@@ -1092,6 +1279,11 @@ html, body {
 
 
     data = (data && typeof data === 'object') ? data : {};
+
+    if (String(data.format || data.format_laporan || '').toUpperCase() === 'AE') {
+        qaRenderExternalAE(data);
+        return;
+    }
 
     // Judul laporan mengikuti jenis laporan yang dipilih saat Update Hasil.
     // Layout tiap format tetap dipertahankan; hanya judul utama yang dinormalisasi.
@@ -1735,6 +1927,17 @@ html, body {
                 td.classList.add('diagonal-strike-td');
             }
         });
+        // Keep the leading colon and wrapped values aligned within each header block.
+        root.querySelectorAll(
+            '.header .info td, .header-h .left-h td, .header-h .mid-h td, ' +
+            '.header-i .left-i td, .header-i .mid-i td, .head-o td, .head-p td, .head-q td, .head-t td'
+        ).forEach(cell => {
+            const text = cell.firstChild;
+            if (cell.childElementCount === 0 && text?.nodeType === Node.TEXT_NODE && /^\s*:/.test(text.nodeValue)) {
+                cell.classList.add('qa-header-colon');
+                text.nodeValue = text.nodeValue.replace(/^\s*:\s*/, ':\u00a0');
+            }
+        });
         // Alignment cetak: hanya isi sel bagian kanan HEADER/FOOTER.
         // Semua nilai SEKSI dibuat tebal; label dan sisi kiri tetap seperti aslinya.
         // Pengecualian HUMIDITY (bukan KELEMBABAN RUANGAN) tetap dipertahankan.
@@ -1761,6 +1964,7 @@ html, body {
 
                 // SEKSI dibuat bold untuk semua format, termasuk yang semula inline normal (J).
                 if (name === 'SEKSI') value.style.setProperty('font-weight', 'bold', 'important');
+                if (value.classList.contains('qa-header-colon')) return;
                 if (/\bHUMIDITY\b/.test(name)) return;
 
                 // Pastikan pasangan label/nilai berada di sisi KANAN lembar cetak.
@@ -1840,6 +2044,59 @@ html, body {
 
 
     // ================= FORMAT S / Z — TABEL HASIL SESUAI FORM ACUAN =================
+    if (String(data.format || data.format_laporan || '').toUpperCase() === 'AF') {
+        const esc = qaEscText;
+        const show = value => String(value ?? '').trim() ? esc(String(value).trim()) : '///';
+        const date = value => {
+            const m = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+            return m ? m[3] + ' - ' + m[2] + ' - ' + m[1] : show(value);
+        };
+        const rows = Array.isArray(data.hasil_array) ? data.hasil_array : [];
+        const body = part => rows.filter(p => p.bagian === part).map((p, i) => {
+            const value = String(p.hasil ?? '').trim();
+            const correction = value ? qaAF.format(qaAF.correction(p, value)) : '';
+            return '<tr><td>' + (i + 1) + '</td><td>' + show(p.standar) + '</td><td>' + show(value) + '</td><td>' + (correction ? show(correction) + (part === 'SIKU' ? '′' : '') : '///') + '</td></tr>';
+        }).join('');
+        const tolerance = show(data.toleransi_global || data.toleransi);
+        const rulerUnit = String(data.satuan || '').trim();
+        const section = (part, unit) => '<tr><th colspan="4" class="af-section">' + part + '</th></tr><tr><th style="width:12%">NO</th><th>STANDAR' + unit + '</th><th>HASIL' + unit + '</th><th>KOREKSI' + unit + '</th></tr>' + body(part);
+        document.getElementById('report').innerHTML = `
+            <style>
+                .report-af{width:206mm;min-height:291mm;margin:2mm auto;border:.5mm solid #000;padding:0 2mm 3mm;font:10pt "Times New Roman",serif;color:#000;background:white}
+                .af-company{text-align:center;font-weight:bold;height:6mm}.af-title{text-align:center;font-size:19pt;padding:6mm 0 5mm;border-top:.5mm solid #000}
+                .report-af table{width:100%;border-collapse:collapse;table-layout:fixed}.report-af td,.report-af th{border:.25mm solid #000;padding:1.3mm 1mm;vertical-align:middle;font-weight:normal;overflow-wrap:anywhere}
+                .af-info td{height:8mm}.af-info td:nth-child(1){width:21%}.af-info td:nth-child(2){width:29%}.af-info td:nth-child(3){width:31%}.af-info td:nth-child(4){width:19%;text-align:center}
+                .af-results{text-align:center}.af-results td{height:8mm;border-top-style:dotted;border-bottom-style:dotted}.af-results .af-section{height:9mm;font-size:12pt}.af-results th{height:11mm}
+                .af-detail td{height:8mm}.af-detail td:nth-child(1){width:21%}.af-detail td:nth-child(2){width:29%}.af-detail td:nth-child(3){width:31%}.af-detail td:nth-child(4){width:19%;text-align:center}
+                .af-note{border:.25mm solid #000;min-height:29mm;padding:2mm 1mm}.af-city{margin:2mm 0 1mm 41%;font-size:10pt}
+                .report-af .af-sign{width:59%;margin-left:auto;text-align:center}.af-sign .af-space td{height:29mm;vertical-align:bottom;font-style:italic}.af-doc{text-align:right;font-size:8pt;margin-top:5mm}
+                @media print{.report-af{break-inside:avoid}}
+            </style>
+            <div class="report-af"><div class="af-company">PT. SURYA TOTO INDONESIA Tbk.</div><div class="af-title">LAPORAN KALIBRASI</div>
+                <table class="af-info">
+                    <tr><td>NO LAPORAN</td><td>${show(data.no_laporan)}</td><td>SEKSI</td><td><b>${show(data.seksi_pemilik || data.seksi)}</b></td></tr>
+                    <tr><td>NOMOR ALAT</td><td>${show(data.no_part || data.no_alat)}</td><td rowspan="2">PETUGAS KALIBRASI</td><td rowspan="2">${qaSignatureName(data.operator || data.petugas)}</td></tr>
+                    <tr><td>NAMA ALAT</td><td>${show(data.nama_part || data.nama_alat)}</td></tr>
+                    <tr><td>SPESIFIKASI</td><td>${show(data.spesifikasi)}</td><td rowspan="2">TANGGAL KALIBRASI</td><td rowspan="2">${date(data.tanggal_periksa)}</td></tr>
+                    <tr><td>RESOLUSI</td><td>${show(data.resolusi)}</td></tr>
+                </table>
+                <table class="af-results"><colgroup><col style="width:12%"><col style="width:29.33%"><col style="width:29.33%"><col style="width:29.34%"></colgroup>
+                    <tr><th colspan="4" class="af-section">HASIL KALIBRASI</th></tr>${section('PENGGARIS', rulerUnit ? '<br>' + show(rulerUnit) : '')}<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>${section('SIKU', '')}
+                </table>
+                <table class="af-detail">
+                    <tr><td>METODE</td><td>${show(data.metode || data.metode_uji)}</td><td>KELEMBABAN RUANGAN</td><td>${show(qaHumidityValue(data.kelembapan || data.kelembaban))} %</td></tr>
+                    <tr><td>STANDAR UJI</td><td>${show(data.standar_uji)}</td><td>KETIDAKPASTIAN</td><td>${show(data.ketidakpastian)}</td></tr>
+                    <tr><td>TRACEABILITY</td><td>${show(data.traceability)}</td><td>STANDAR TOLERANSI</td><td>${tolerance}</td></tr>
+                    <tr><td>CONFIDENCE LEVEL</td><td>${show(data.confidence_level || data.confidence)}</td><td>KEPUTUSAN</td><td><b>${show(data.keputusan || data.status_final)}</b></td></tr>
+                    <tr><td>SUHU RUANGAN</td><td>${show(qaSuhuValue(data.suhu))} °C</td><td>KALIBRASI BERIKUTNYA</td><td>${date(data.jadwal_berikutnya || data.periode_berikutnya)}</td></tr>
+                </table><div class="af-note">KETERANGAN :<br>${qaKeterangan(data.keterangan)}</div>
+                <div class="af-city">TANGERANG, ${date(data.tanggal_periksa)}</div>
+                <table class="af-sign"><tr><th>DIBUAT</th><th>DIPERIKSA</th><th>DISETUJUI</th></tr>
+                    <tr class="af-space"><td>${qaSignatureName(data.operator || data.petugas)}<br>${qaApprovalDate('pembuat')}</td><td>${qaSignatureName(data.pemeriksa || data.foreman)}<br>${qaApprovalDate('pemeriksa')}</td><td>${qaSignatureName(data.penyetuju || data.supervisor)}<br>${qaApprovalDate('penyetuju')}</td></tr>
+                    <tr><td>PETUGAS</td><td>FOREMAN</td><td>SUPERVISOR</td></tr></table><div class="af-doc">STIS-CMFG4-03 / R4</div>
+            </div>`;
+        return;
+    }
     if (data.format === 'S' || data.format === 'Z') {
         const esc=qaEscText;
         const raw=v=>String(v??'').trim();
@@ -4351,33 +4608,15 @@ html, body {
 
         <div class="top-line"></div>
 
-        <table style="width:100%;border-collapse:collapse;margin-top:3px;">
-            <tr>
-                <td
-                    style="
-                        width:68%;
-                        text-align:center;
-                        font-size:13px;
-                        font-weight:bold;
-                    "
-                >
-                    LAPORAN PEMERIKSAAN GAUGE
-                </td>
+        <div class="title-row-a">
+            <div class="title title-a">LAPORAN PEMERIKSAAN GAUGE</div>
+            <div class="date-box">
+                TANGGAL : ${indoDate(tanggalPeriksa)}
+                <div style="border-bottom:1px solid #000;margin-top:2px;"></div>
+            </div>
+        </div>
 
-                <td class="date-box">
-                    TANGGAL : ${indoDate(tanggalPeriksa)}
-
-                    <div
-                        style="
-                            border-bottom:1px solid #000;
-                            margin-top:2px;
-                        "
-                    ></div>
-                </td>
-            </tr>
-        </table>
-
-        <table class="header">
+        <table class="header header-a">
             <tr>
 
                 <!-- ================= KIRI ================= -->

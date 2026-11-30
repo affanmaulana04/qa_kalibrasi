@@ -322,7 +322,7 @@ function buildPlanEvents($konek, $masterByNo, $latestByNo, $approvedByNo, $inact
                     'spesifikasi' => $m['spesifikasi'] ?? ($m['ukuran'] ?? ''), 'resolusi' => $m['resolusi'] ?? '',
                     'periode' => $m['periode_kalibrasi'] ?? '', 'plan_date' => $d, 'status' => $m['_final_status'],
                     'petugas' => $m['petugas_daftar'] ?? '-',
-                    'pelaksana' => qaAnnualPelaksana($approvedByNo[$no]['hasil_json'] ?? '')
+                    'pelaksana' => strtoupper((string)($m['format_laporan'] ?? '')) === 'AE' ? 'EXTERNAL' : qaAnnualPelaksana($approvedByNo[$no]['hasil_json'] ?? '')
                 ];
             }
         }
@@ -351,7 +351,7 @@ function buildPlanEvents($konek, $masterByNo, $latestByNo, $approvedByNo, $inact
                 'status' => $visualRusak ? 'RUSAK' : $m['_final_status'],
                 'petugas' => $m['petugas_daftar'] ?? '-',
                 'pelaksana' => $x['status_validasi'] === 'final_disetujui'
-                    ? qaAnnualPelaksana($x['hasil_json'] ?? '') : 'INTERNAL'
+                    ? qaAnnualPelaksana($x['hasil_json'] ?? '') : (strtoupper((string)($m['format_laporan'] ?? '')) === 'AE' ? 'EXTERNAL' : 'INTERNAL')
             ];
         }
     }

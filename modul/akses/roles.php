@@ -13,6 +13,72 @@ if (!qaRbacIsAdmin($konek)) {
 function rh($s) {
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 }
+function saveRoleQaSections($db, $roleId, $sections) {
+    if (!mysqli_query($db, 'LOCK TABLES qa_st_role_seksi WRITE')) {
+        return false;
+    }
+    $oldSections = [];
+    try {
+        $query = mysqli_query($db, 'SELECT nama_seksi FROM qa_st_role_seksi WHERE role_id=' . (int)$roleId);
+        if (!$query) {
+            return false;
+        }
+        while ($row = mysqli_fetch_assoc($query)) {
+            $oldSections[] = $row['nama_seksi'];
+        }
+        $insert = $db->prepare('INSERT INTO qa_st_role_seksi (role_id,nama_seksi) VALUES (?,?)');
+        if (!$insert) {
+            return false;
+        }
+        if (!mysqli_query($db, 'DELETE FROM qa_st_role_seksi WHERE role_id=' . (int)$roleId)) {
+            $insert->close();
+            return false;
+        }
+        try {
+            foreach ($sections as $section) {
+                $insert->bind_param('is', $roleId, $section);
+                if (!$insert->execute()) {
+                    throw new RuntimeException('Gagal menyimpan seksi role.');
+                }
+            }
+        } catch (Throwable $exception) {
+            mysqli_query($db, 'DELETE FROM qa_st_role_seksi WHERE role_id=' . (int)$roleId);
+            foreach ($oldSections as $section) {
+                $insert->bind_param('is', $roleId, $section);
+                $insert->execute();
+            }
+            return false;
+        } finally {
+            $insert->close();
+        }
+        return true;
+    } finally {
+        mysqli_query($db, 'UNLOCK TABLES');
+    }
+}
+$sectionTable = mysqli_query($konek, "SHOW TABLES LIKE 'qa_st_role_seksi'");
+$serahTerimaReady = $sectionTable && mysqli_num_rows($sectionTable) > 0;
+$sectionOptions = [];
+$sectionsByRole = [];
+if ($serahTerimaReady) {
+    $sectionQuery = mysqli_query($konek, "SELECT nama_seksi FROM qa_seksi_master
+        UNION SELECT DISTINCT seksi_pemilik AS nama_seksi FROM qa_part
+        UNION SELECT nama_seksi FROM qa_st_role_seksi ORDER BY nama_seksi");
+    if ($sectionQuery) {
+        while ($sectionRow = mysqli_fetch_assoc($sectionQuery)) {
+            $section = trim((string)$sectionRow['nama_seksi']);
+            if ($section !== '') {
+                $sectionOptions[strtoupper($section)] = $section;
+            }
+        }
+    }
+    $sectionQuery = mysqli_query($konek, 'SELECT role_id,nama_seksi FROM qa_st_role_seksi');
+    if ($sectionQuery) {
+        while ($sectionRow = mysqli_fetch_assoc($sectionQuery)) {
+            $sectionsByRole[(int)$sectionRow['role_id']][strtoupper(trim($sectionRow['nama_seksi']))] = true;
+        }
+    }
+}
 $ready = qaRbacReady($konek);
 if (empty($_SESSION['qa_role_csrf']))
     $_SESSION['qa_role_csrf'] = bin2hex(random_bytes(20));
@@ -37,10 +103,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!is_array($selected))
                 $selected = [];
             $selected = array_values(array_intersect(array_keys($catalog), array_map('strval', $selected)));
+            $requestedSections = $_POST['qa_role_sections'] ?? [];
+            $invalidSections = !is_array($requestedSections);
+            $selectedSections = [];
+            foreach (is_array($requestedSections) ? $requestedSections : [] as $section) {
+                if (!is_string($section) || !isset($sectionOptions[strtoupper(trim($section))])) {
+                    $invalidSections = true;
+                    break;
+                }
+                $selectedSections[strtoupper(trim($section))] = $sectionOptions[strtoupper(trim($section))];
+            }
+            $sectionPermissions = [
+                'kalibrasi', 'masterdata', 'pengajuan_jadwal', 'approval_pemeriksa',
+                'approval_penyetuju', 'jadwal_harian', 'jadwal_bulanan',
+                'jadwal_bulanan_internal', 'jadwal_bulanan_external',
+                'laporan_bbrau', 'laporan_hasil', 'serah_terima', 'serah_terima_qa'
+            ];
+            $needsSections = (bool)array_intersect($sectionPermissions, $selected);
             if ($name === '' || strlen($name) > 70 || strlen($desc) > 255)
                 $error = 'Nama role wajib diisi (maks. 70 karakter).';
             elseif (!$selected)
                 $error = 'Pilih minimal satu izin akses untuk role.';
+            elseif ($needsSections && !$serahTerimaReady)
+                $error = 'Import database/qa_serah_terima.sql dahulu agar seksi role bisa disimpan.';
+            elseif ($invalidSections)
+                $error = 'Pilihan seksi tidak valid. Muat ulang halaman dan pilih kembali.';
+            elseif ($needsSections && !$selectedSections)
+                $error = 'Centang minimal satu Akses Seksi QA untuk role ini.';
             else {
                 if ($id > 0) {
                     $s = $konek->prepare('UPDATE qa_roles SET nama_role=?,deskripsi=?,updated_at=NOW() WHERE id=?');
@@ -79,18 +168,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $s->close();
                     }
+                    if ($ok && $serahTerimaReady) {
+                        $ok = saveRoleQaSections($konek, $id, array_values($selectedSections));
+                    }
                     if ($ok) {
-                        header('Location: roles.php?success=save');
+                        header('Location: roles.php?edit=' . (int)$id . '&success=save');
                         exit;
                     }
-                    $error = 'Role tersimpan tetapi hak akses belum berhasil diperbarui. Coba simpan ulang.';
+                    $error = 'Role tersimpan tetapi hak akses atau seksi belum berhasil diperbarui. Coba simpan ulang.';
                 }
             }
         } elseif ($action === 'delete' && $id > 0) {
             $used = mysqli_query($konek, 'SELECT uid FROM qa_user_roles WHERE role_id=' . $id . ' LIMIT 1');
             if ($used && mysqli_num_rows($used) > 0)
                 $error = 'Role masih dipakai user. Pindahkan user ke role lain sebelum menghapus.';
-            else {
+            elseif ($serahTerimaReady && !saveRoleQaSections($konek, $id, [])) {
+                $error = 'Gagal membersihkan akses seksi role. Coba lagi.';
+            } else {
                 if (mysqli_query($konek, 'DELETE FROM qa_roles WHERE id=' . $id)) {
                     mysqli_query($konek, 'DELETE FROM qa_role_permissions WHERE role_id=' . $id);
                     header('Location: roles.php?success=delete');
@@ -220,6 +314,21 @@ foreach ($catalog as $key => $cfg) {
 <b>Pilih halaman & hak aksi:</b>
 <?php foreach ($groups as $group => $items): ?><h4 class="section-title"><?= rh($group)?></h4>
 <?php foreach ($items as $key => $desc): ?><label class="permission"><input type="checkbox" name="permissions[]" value="<?= rh($key)?>" <?= !empty($permissionsByRole[$editId][$key])?'checked':''?>> <b><?= rh(ucwords(str_replace('_', ' ', $key)))?></b> <small>— <?= rh($desc)?></small></label><?php endforeach; ?><?php endforeach; ?>
+<h4 class="section-title">Akses Seksi QA</h4>
+<p class="help-block">Seksi yang dicentang berlaku untuk seluruh user dengan role ini pada alat, master data, jadwal, laporan, riwayat, cetak, dan serah terima. Hak halaman tetap mengikuti izin yang dicentang di atas.</p>
+<?php if (!$serahTerimaReady): ?>
+<div class="alert alert-warning">Import <code>database/qa_serah_terima.sql</code> untuk mengatur akses seksi.</div>
+<?php else: ?>
+<label class="permission"><input type="checkbox" id="st-sections-all"> <b>Pilih semua seksi</b></label>
+<div style="max-height:260px;overflow-y:auto;border:1px solid #ddd;border-radius:4px">
+<?php foreach ($sectionOptions as $sectionKey => $section): ?>
+<label style="display:block;padding:10px 12px;margin:0;border-bottom:1px solid #ddd;font-weight:normal">
+<input type="checkbox" name="qa_role_sections[]" value="<?= rh($section) ?>" <?= !empty($sectionsByRole[$editId][$sectionKey]) ? 'checked' : '' ?>> <?= rh($section) ?>
+</label>
+<?php endforeach; ?>
+<?php if (!$sectionOptions): ?><p class="help-block" style="padding:12px">Belum ada seksi di master alat.</p><?php endif; ?>
+</div>
+<?php endif; ?>
 <div style="margin-top:22px"><button type="submit" class="btn btn-primary" <?= $ready?'':'disabled'?>> <i class="fa fa-save"></i> Simpan Role</button> <a class="btn btn-default" href="roles.php">Batal</a></div>
                             </form>
                         </div>
@@ -227,5 +336,34 @@ foreach ($catalog as $key => $cfg) {
                 </div>
             </div>
         </div>
+        <script>
+            (function () {
+                var all = document.getElementById('st-sections-all');
+                if (!all) {
+                    return;
+                }
+                var sections = document.querySelectorAll('input[name="qa_role_sections[]"]');
+                function updateSelection() {
+                    var checked = 0;
+                    Array.prototype.forEach.call(sections, function (checkbox) {
+                        if (checkbox.checked) {
+                            checked++;
+                        }
+                    });
+                    all.checked = sections.length > 0 && checked === sections.length;
+                    all.indeterminate = checked > 0 && checked < sections.length;
+                }
+                all.addEventListener('change', function () {
+                    Array.prototype.forEach.call(sections, function (checkbox) {
+                        checkbox.checked = all.checked;
+                    });
+                    updateSelection();
+                });
+                Array.prototype.forEach.call(sections, function (checkbox) {
+                    checkbox.addEventListener('change', updateSelection);
+                });
+                updateSelection();
+            }());
+        </script>
     </body>
 </html>

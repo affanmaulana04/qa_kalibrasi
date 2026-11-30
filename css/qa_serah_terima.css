@@ -1,0 +1,132 @@
+body {
+    padding-top: 70px;
+    background: #f4f6f9;
+}
+.navbar-brand img {
+    height: 25px;
+    margin-top: -3px;
+}
+.st-card {
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 10px;
+    padding: 24px;
+    margin-bottom: 20px;
+}
+.form-title {
+    margin-top: 0;
+    margin-bottom: 22px;
+    color: #1e3f66;
+    font-weight: 700;
+}
+.st-selection-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 0;
+}
+.st-all {
+    margin: 0;
+    font-weight: 400;
+    cursor: pointer;
+}
+.st-all input {
+    margin-right: 5px;
+}
+.st-list {
+    max-height: 320px;
+    overflow-y: auto;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+}
+.st-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    border-bottom: 1px solid #ddd;
+    padding: 10px 12px;
+    margin: 0;
+    font-weight: 400;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.st-row:last-child {
+    border-bottom: 0;
+}
+.st-row:hover {
+    background: #f5f8fb;
+}
+.st-row input {
+    flex-shrink: 0;
+}
+.st-row.disabled {
+    background: #f5f5f5;
+    color: #777;
+    cursor: default;
+}
+.st-row small {
+    display: block;
+}
+.st-empty {
+    margin: 0;
+    padding: 14px 12px;
+}
+.st-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.st-heading h4 {
+    color: #1e3f66;
+    font-weight: 700;
+}
+.st-report-group {
+    margin-top: 18px;
+}
+.st-report-section {
+    padding: 10px 12px;
+    margin: 0;
+    background: #e9eef4;
+    border: 1px solid #ddd;
+    border-bottom: 0;
+    color: #1e3f66;
+    font-weight: 700;
+}
+.st-report-table {
+    margin-bottom: 0;
+}
+.st-report-table th {
+    background: #e9eef4;
+    text-align: center;
+}
+.st-report-table td,
+.st-report-table th {
+    vertical-align: middle !important;
+}
+.st-report-date {
+    white-space: nowrap;
+}
+.st-report-status {
+    white-space: nowrap;
+}
+.st-action-picker {
+    margin: 10px 0 15px;
+    max-height: 240px;
+}
+.st-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+@media (max-width: 650px) {
+    .st-card {
+        padding: 15px;
+    }
+}
+
+
+

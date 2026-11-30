@@ -46,13 +46,6 @@ if (!$user) {
     http_response_code(404);
     exit('User tidak ditemukan.');
 }
-require_once __DIR__ . '/../../inc/qa_seksi_akses.php';
-$qaSeksiOptions = [];
-$qsQa = @mysqli_query($konek, 'SELECT nama_seksi FROM qa_seksi_master UNION SELECT DISTINCT seksi_pemilik AS nama_seksi FROM qa_part WHERE seksi_pemilik IS NOT NULL AND TRIM(seksi_pemilik)<>\'\' ORDER BY nama_seksi');
-if ($qsQa)
-    while ($x = mysqli_fetch_assoc($qsQa))
-        $qaSeksiOptions[] = $x['nama_seksi'];
-$selectedQaSeksi = qaSeksiAkses($konek, (string)$user['uid']);
 $customRoles = qaRbacActiveRoles($konek);
 $selectedCustomRole = qaRbacRoleForUser($konek, (string)$user['uid']);
 ?>
@@ -90,37 +83,6 @@ $selectedCustomRole = qaRbacRoleForUser($konek, (string)$user['uid']);
             .btn-row {
                 margin-top: 25px
             }
-            .qa-seksi-list {
-                max-height: 220px;
-                overflow-y: auto;
-                border: 1px solid #ccc;
-                border-radius: 4px;
-                background: #fff
-            }
-            .qa-seksi-item {
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                margin: 0;
-                padding: 9px 12px;
-                border-bottom: 1px solid #ddd;
-                font-weight: 400;
-                cursor: pointer
-            }
-            .qa-seksi-item:last-child {
-                border-bottom: 0
-            }
-            .qa-seksi-item:hover {
-                background: #f5f8fb
-            }
-            .qa-seksi-item input {
-                margin: 0;
-                flex: none
-            }
-            .qa-seksi-empty {
-                padding: 12px;
-                color: #777
-            }
         </style>
     </head>
     <body>
@@ -153,19 +115,9 @@ $selectedCustomRole = qaRbacRoleForUser($konek, (string)$user['uid']);
                             <div class="form-group"><label>E-mail</label><input type="email" class="form-control" name="input_email" value="<?php echo htmlspecialchars($user['email_pembuat'] ?? '', ENT_QUOTES); ?>"></div>
                         </div>
                         <div class="col-md-6">
-                            <div class="form-group" style="margin-top:15px"><label>Custom Role (Hak Akses Halaman) *</label><select class="form-control" name="input_custom_role" required><option value="" <?= $selectedCustomRole === 0?'selected':''?>>-- Pilih Role --</option><?php foreach ($customRoles as $r): ?><option value="<?= (int)$r['id']?>" <?= (int)$r['id'] === $selectedCustomRole?'selected':''?>><?= htmlspecialchars($r['nama_role'], ENT_QUOTES, 'UTF-8')?></option><?php endforeach; ?></select><p class="help-block">Hak akses pengguna mengikuti Custom Role yang dipilih. <a href="../akses/roles.php">Kelola role</a>.</p>
+                            <div class="form-group" style="margin-top:15px"><label>Custom Role (Hak Akses) *</label><select class="form-control" name="input_custom_role" required><option value="" <?= $selectedCustomRole === 0?'selected':''?>>-- Pilih Role --</option><?php foreach ($customRoles as $r): ?><option value="<?= (int)$r['id']?>" <?= (int)$r['id'] === $selectedCustomRole?'selected':''?>><?= htmlspecialchars($r['nama_role'], ENT_QUOTES, 'UTF-8')?></option><?php endforeach; ?></select><p class="help-block">Hak akses halaman dan seksi mengikuti Custom Role yang dipilih. <a href="../akses/roles.php">Kelola role</a>.</p>
                             </div>
-                            <div class="form-group">
-  <label>Akses Seksi QA</label>
-  <div class="qa-seksi-list" role="group" aria-label="Akses Seksi QA">
-    <?php if (!$qaSeksiOptions): ?><div class="qa-seksi-empty">Belum ada seksi QA.</div><?php endif; ?>
-    <?php foreach ($qaSeksiOptions as $section): ?>
-      <label class="qa-seksi-item"><input type="checkbox" name="qa_seksi_akses[]" value="<?= htmlspecialchars($section, ENT_QUOTES, 'UTF-8')?>" <?= in_array($section, $selectedQaSeksi, true)?'checked':''?>> <span><?= htmlspecialchars($section, ENT_QUOTES, 'UTF-8')?></span></label>
-    <?php endforeach; ?>
-  </div>
-                                <p class="help-block">Centang seksi yang boleh diakses, lalu klik Simpan. Kosong berarti belum diberi akses alat QA. <span class="qa-seksi-count"></span></p>
-                            </div>
-                            <div class="btn-row"><button type="button" id="simpan" class="btn btn-primary"><i class="fa fa-save"></i> Simpan</button> <button type="button" id="batal" class="btn btn-default"><i class="fa fa-arrow-left"></i> Kembali</button></div>
+                                                        <div class="btn-row"><button type="button" id="simpan" class="btn btn-primary"><i class="fa fa-save"></i> Simpan</button> <button type="button" id="batal" class="btn btn-default"><i class="fa fa-arrow-left"></i> Kembali</button></div>
                         </div>
                     </div>
                 </form>
@@ -176,11 +128,6 @@ $selectedCustomRole = qaRbacRoleForUser($konek, (string)$user['uid']);
         <script src="../../js/bootstrap-dialog.js"></script>
         <script>
             $(function() {
-                function updateSeksiCount() {
-                    $('.qa-seksi-count').text('(' + $('#formUser input[name="qa_seksi_akses[]"]:checked').length + ' seksi dipilih)');
-                }
-                $('#formUser').on('change', 'input[name="qa_seksi_akses[]"]', updateSeksiCount);
-                updateSeksiCount();
                 $('#batal').on('click', function() {
                     window.location.href = 'pemakai.php';
                 });
