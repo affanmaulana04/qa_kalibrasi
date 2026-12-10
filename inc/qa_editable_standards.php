@@ -31,7 +31,7 @@ function qaEditableStandards($raw, $format, array $stored): array {
         'R' => ['standar'],
         'S' => ['standar', 'toleransi'],
         'T' => ['spesifikasi_standar', 'no_alat_standar', 'standar', 'tol_minus', 'tol_plus'],
-        'U' => ['standar', 'toleransi'],
+        'U' => ['standar', 'toleransi', 'u_toleransi_per_titik'],
         'V' => ['standar'],
         'W' => ['standar'],
         'X' => ['standar'],
@@ -80,5 +80,21 @@ function qaEditableStandards($raw, $format, array $stored): array {
     if ($output === null) {
         throw new RuntimeException('Standar Format ' . $format . ' belum lengkap atau tidak valid.');
     }
+    if ($format === 'U') qaValidateUTolerances($output);
     return $output;
+}
+
+function qaValidateUTolerances(array $rows): void {
+    $mode = null;
+    foreach ($rows as $row) {
+        $flag = (string)($row['u_toleransi_per_titik'] ?? '0');
+        if (!in_array($flag, ['0', '1'], true) || ($mode !== null && $mode !== $flag))
+            throw new RuntimeException('Mode toleransi Format U harus sama untuk semua nomor.');
+        $mode = $flag;
+        if ($flag !== '1') continue;
+        $text = str_replace(',', '.', trim((string)($row['toleransi'] ?? '')));
+        $text = preg_replace('/^(?:±|\+\/-)\s*/u', '', $text);
+        if (!preg_match('/^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/D', $text))
+            throw new RuntimeException('Lengkapi toleransi Format U setiap nomor dengan angka nol atau positif.');
+    }
 }

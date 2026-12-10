@@ -9,6 +9,7 @@ try {
         [$doc['id']]
     );
 
+    $registration = ($doc['jenis'] ?? 'kalibrasi') === 'registrasi';
     $returnedItems = array_values(array_filter($items, function ($item) {
         return !empty($item['dikembalikan_at']);
     }));
@@ -31,6 +32,14 @@ try {
             'receiver_label' => 'Penerima (Seksi)'
         ]
     ];
+    if ($registration) {
+        $stages['initial']['title'] = 'SERAH TERIMA ALAT UKUR (REGISTRASI)';
+        $stages['initial']['receiver_name'] = 'diterima_seksi';
+        $stages['initial']['receiver_date'] = 'selesai_at';
+        $stages['initial']['giver_label'] = 'Pemberi (QA)';
+        $stages['initial']['receiver_label'] = 'Penerima (Seksi)';
+        unset($stages['return']);
+    }
 } catch (Throwable $e) {
     http_response_code(403);
     exit(stH($e->getMessage()));
@@ -64,15 +73,18 @@ function stPrintDates($signers) {
 }
 
 function stPrintNote($item, $stage) {
+    global $registration;
     $note = trim((string)$item['keterangan']);
 
     if ($item['status'] === 'DIBATALKAN') {
-        return trim(
-            $note . ' · DIBATALKAN: ' . ($item['alasan_batal'] ?? '')
-        );
+        if (!$registration) {
+            return trim($note . ' · DIBATALKAN: ' . ($item['alasan_batal'] ?? ''));
+        }
+        return 'DIBATALKAN: ' . ($item['alasan_batal'] ?? '');
     }
 
-    if ($stage === 'initial' && empty($item['diterima_at'])) {
+    if ($registration && empty($item['selesai_at'])) return 'Belum diterima seksi';
+    if (!$registration && $stage === 'initial' && empty($item['diterima_at'])) {
         return trim($note . ' · Belum diterima QA');
     }
 
@@ -80,7 +92,7 @@ function stPrintNote($item, $stage) {
         return trim($note . ' · Belum diterima seksi');
     }
 
-    return $note;
+    return $registration ? '' : $note;
 }
 ?>
 <!DOCTYPE html>
@@ -93,6 +105,7 @@ function stPrintNote($item, $stage) {
 </head>
 <body onafterprint="document.body.removeAttribute('data-print-stage')">
     <div class="toolbar">
+        <?php if (!$registration): ?>
         <button
             class="btn btn-primary"
             onclick="document.body.setAttribute('data-print-stage', 'all'); window.print()"
@@ -114,6 +127,9 @@ function stPrintNote($item, $stage) {
             Cetak QA → Seksi
         </button>
 
+        <?php else: ?>
+        <button class="btn btn-primary" onclick="document.body.setAttribute('data-print-stage','initial'); window.print()">Cetak Registrasi QA → Seksi</button>
+        <?php endif; ?>
         <a class="btn btn-default" href="serah_terima.php">
             ← Kembali
         </a>
@@ -142,6 +158,9 @@ function stPrintNote($item, $stage) {
             );
 
             $lastStagePage = $pageIndex === count($stage['pages']) - 1;
+            $footerNote = $registration
+                ? trim((string)($items[0]['keterangan'] ?? ''))
+                : '';
             ?>
 
             <section
@@ -274,7 +293,7 @@ function stPrintNote($item, $stage) {
 
                 <div class="footer">
                     <div>
-                        Keterangan<br> 
+                        Keterangan<?= $footerNote !== '' ? ': ' . stH($footerNote) : '' ?><br>
                         *) Coret yang tidak perlu.<br>
                         Halaman <?= $pageIndex + 1 ?>/<?= count($stage['pages']) ?>
                     </div>

@@ -13,7 +13,7 @@ function qaMigCatalog(): array {
         'A' => 'Abrassion inspection gauge', 'B' => 'Air Driver',
         'C' => 'Temperature kontrol / Temp. Normal Regulator', 'D' => 'Multimeter digital',
         'E' => 'Thermometer digital', 'F' => 'Timbangan digital', 'G' => 'Air Torque',
-        'H' => 'Thread plug gauge', 'I' => 'Thread Ring gauge', 'J' => 'Radius gauge',
+        'H' => 'Thread plug gauge', 'I' => 'Thread Ring gauge', 'J' => 'Alat Verifikasi',
         'K' => 'Voltage Ultrasonic PL PB II', 'L' => 'Lux Meter / Pressure gauge',
         'M' => 'Profile Projector', 'N' => 'Puller gauge', 'O' => 'Snap gauge',
         'P' => 'SK Gauge', 'Q' => 'Seration plug gauge', 'R' => 'Gauge Verifikasi',

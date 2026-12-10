@@ -210,16 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flashType =
                     'danger';
 
-            } elseif (
-                !in_array(
-                    $tipePenerima,
-                    [
-                        'TUJUAN',
-                        'MENGETAHUI'
-                    ],
-                    true
-                )
-            ) {
+            } elseif ($tipePenerima !== 'MENGETAHUI') {
                 $flash =
                     'Kategori penerima tidak valid.';
 
@@ -315,7 +306,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             SELECT
                                 c.id,
                                 c.user_uid,
-                                c.tipe_penerima,
                                 u.uname,
                                 u.email_pembuat
 
@@ -330,6 +320,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                             WHERE
                                 c.jenis_validasi = ?
+
+                            AND
+                                c.tipe_penerima = 'MENGETAHUI'
 
                             AND
                                 c.status = 'aktif'
@@ -384,24 +377,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             :
                             'Penyetuju';
 
-                        $tipeLabel =
-                            $duplicate[
-                                'tipe_penerima'
-                            ]
-                            === 'TUJUAN'
-                            ?
-                            'Tujuan'
-                            :
-                            'Mengetahui';
-
                         $flash =
                             'Email '
                             . $emailLive
                             . ' sudah digunakan pada role '
                             . $roleLabel
-                            . ' sebagai '
-                            . $tipeLabel
-                            . '.';
+                            . ' sebagai Mengetahui.';
 
                         $flashType =
                             'danger';
@@ -942,6 +923,8 @@ terlebih dahulu.
 
 <?php else: ?>
 
+<p>Penerima utama (To) mengikuti izin role Pemeriksa atau Penyetuju. Pengaturan di bawah ini untuk penerima salinan (CC).</p>
+
 <form
     method="post"
     class="row"
@@ -1006,12 +989,6 @@ Kategori
     id="tipe_penerima"
     required
 >
-
-<option value="TUJUAN">
-
-Tujuan
-
-</option>
 
 <option value="MENGETAHUI">
 
@@ -1233,7 +1210,7 @@ if (
 
 <span class="type-tujuan">
 
-Tujuan
+Tujuan lama (tidak dipakai)
 
 </span>
 

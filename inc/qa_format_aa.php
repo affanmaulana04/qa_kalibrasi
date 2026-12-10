@@ -16,7 +16,7 @@ function qaFormatAATolerance($value): ?float {
 }
 
 function qaFormatAAStandards($input): ?array {
-    if (!is_array($input) || count($input) !== 3 || array_keys($input) !== [0, 1, 2]) {
+    if (!is_array($input) || count($input) < 1 || count($input) > 20 || array_keys($input) !== range(0, count($input) - 1)) {
         return null;
     }
     $output = [];
@@ -41,8 +41,8 @@ function qaFormatAAStandards($input): ?array {
 function qaFormatAAActual($raw, array $standards, $tolerance): ?array {
     $tol = qaFormatAATolerance($tolerance);
     $input = json_decode((string)$raw, true);
-    if ($tol === null || count($standards) !== 3 || !is_array($input)
-        || count($input) !== 9 || array_keys($input) !== range(0, 8)) {
+    if ($tol === null || count($standards) < 1 || count($standards) > 20 || !is_array($input)
+        || count($input) !== count($standards) * 3 || array_keys($input) !== range(0, count($input) - 1)) {
         return null;
     }
     $output = [];

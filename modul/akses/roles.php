@@ -117,7 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'kalibrasi', 'masterdata', 'pengajuan_jadwal', 'approval_pemeriksa',
                 'approval_penyetuju', 'jadwal_harian', 'jadwal_bulanan',
                 'jadwal_bulanan_internal', 'jadwal_bulanan_external',
-                'laporan_bbrau', 'laporan_hasil', 'serah_terima', 'serah_terima_qa'
+                'laporan_bbrau', 'laporan_hasil', 'laporan_total_alat', 'serah_terima', 'serah_terima_qa'
             ];
             $needsSections = (bool)array_intersect($sectionPermissions, $selected);
             if ($name === '' || strlen($name) > 70 || strlen($desc) > 255)

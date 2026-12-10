@@ -2,7 +2,7 @@
 // Read-only report queries; historical snapshots take precedence over master data.
 function qaDailyFormats(): array {
     return ['A' => 'Gauge (GO / NOT GO)', 'H' => 'Thread Plug Gauge', 'I' => 'Gauge ATAS / BAWAH',
-        'J' => 'Verifikasi Radius Gauge', 'O' => 'Snap Gauge', 'P' => 'SK Gauge', 'Q' => 'Seration / Plug', 'T' => 'GO / NOT GO + Toleransi'];
+        'J' => 'Alat Verifikasi', 'O' => 'Snap Gauge', 'P' => 'SK Gauge', 'Q' => 'Seration / Plug', 'T' => 'GO / NOT GO + Toleransi'];
 }
 function qaDailyQuery(mysqli $db, string $sql, array $params = []): array {
     $stmt = $db->prepare($sql);

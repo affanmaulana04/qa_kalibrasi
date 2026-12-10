@@ -1,5 +1,6 @@
 <?php
 require __DIR__ . '/../../../inc/qa_serah_terima.php';
+require_once __DIR__ . '/../../../inc/qa_serah_terima_create.php';
 header('Content-Type: application/json; charset=utf-8');
 $locked = false;
 try {
@@ -9,14 +10,47 @@ try {
             throw new RuntimeException('Sesi formulir kedaluwarsa. Muat ulang halaman.');
         }
     }
-    if ($action === 'tools') {
-        $section = stOwnerSection($_GET['seksi'] ?? '');
-        $rows = stQuery("SELECT p.no_part,p.nama_part,p.spesifikasi,p.merk,i.status,i.dokumen_id
-            FROM qa_part p JOIN qa_alat_registry r ON UPPER(TRIM(r.no_part))=UPPER(TRIM(p.no_part))
-            LEFT JOIN qa_st_item i ON i.active_key=UPPER(TRIM(p.no_part))
-            WHERE TRIM(p.seksi_pemilik)=? AND r.status_alat='AKTIF' ORDER BY p.no_part", [$section]);
+    if ($action === 'hold_count') {
+        qaRbacRequire($konek, 'serah_terima_qa', true);
+        $count = 0;
+        foreach (stQuery("SELECT seksi_pemilik FROM qa_part WHERE status_penyerahan='HOLD_QA'") as $row) {
+            try { stRequireSection($row['seksi_pemilik']); $count++; } catch (RuntimeException $e) {}
+        }
+        $data = ['count' => $count];
+    } elseif ($action === 'tools') {
+        $kind = stKind($_GET['jenis'] ?? 'kalibrasi');
+        qaRbacRequire($konek, $kind === 'registrasi' ? 'serah_terima_qa' : 'serah_terima', true);
+        $requestedSection = $_GET['seksi'] ?? '';
+        if (!is_string($requestedSection)) throw new RuntimeException('Seksi tidak valid.');
+        $section = $kind === 'registrasi' && trim($requestedSection) === ''
+            ? '' : stOwnerSection($requestedSection);
+        if ($kind === 'kalibrasi' && $section === '') {
+            throw new RuntimeException('Pilih seksi untuk serah terima kalibrasi.');
+        }
+        $availability = $kind === 'registrasi'
+            ? "p.status_penyerahan='HOLD_QA'"
+            : "p.status_penyerahan='DITERIMA_SEKSI' AND LOWER(p.status)='aktif'";
+        $sectionFilter = $section === '' ? '' : ' AND TRIM(p.seksi_pemilik)=?';
+        $accessSql = qaSeksiSql($konek, 'p.seksi_pemilik');
+        $orderBy = $kind === 'registrasi'
+            ? 'UPPER(TRIM(p.seksi_pemilik)),p.created_at,p.no_part'
+            : 'p.jadwal_kalibrasi,p.no_part';
+        $rows = stQuery(
+            "SELECT p.no_part,p.nama_part,p.spesifikasi,p.merk,p.jadwal_kalibrasi,
+                    p.seksi_pemilik,p.created_at,
+                    GREATEST(0,DATEDIFF(CURDATE(),p.created_at)) hari_menunggu,
+                    i.status,i.dokumen_id
+             FROM qa_part p
+             JOIN qa_alat_registry r ON UPPER(TRIM(r.no_part))=UPPER(TRIM(p.no_part))
+             LEFT JOIN qa_st_item i ON i.active_key=UPPER(TRIM(p.no_part))
+             WHERE r.status_alat='AKTIF' AND ($availability) AND ($accessSql) $sectionFilter
+             ORDER BY $orderBy",
+            $section === '' ? [] : [$section]
+        );
+
         $unique = [];
         foreach ($rows as $row) {
+            $row['kelompok_jadwal'] = stScheduleGroup($row['jadwal_kalibrasi'], date('Y-m-d'));
             $unique[strtoupper(trim($row['no_part']))] = $row;
         }
         $data = array_values($unique);
@@ -34,74 +68,56 @@ try {
     } elseif ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         throw new RuntimeException('Permintaan tidak valid.');
     } elseif ($action === 'create') {
-        qaRbacRequire($konek, 'serah_terima', true);
-        $section = stOwnerSection($_POST['seksi'] ?? '');
-        $numbers = array_values(array_unique(array_map(function ($no) {
-            return strtoupper(trim((string)$no));
-        }, (array)($_POST['numbers'] ?? []))));
-        $note = trim((string)($_POST['note'] ?? ''));
-        if (!$numbers || strlen($note) > 2000 || $section === '') {
-            throw new RuntimeException('Pilih alat dan isi seksi. Keterangan maksimal 2000 karakter.');
+        $kind = stKind($_POST['jenis'] ?? 'kalibrasi');
+        qaRbacRequire($konek, $kind === 'registrasi' ? 'serah_terima_qa' : 'serah_terima', true);
+        $requestedSection = $_POST['seksi'] ?? '';
+        if (!is_string($requestedSection)) throw new RuntimeException('Seksi tidak valid.');
+        $section = $kind === 'registrasi' && trim($requestedSection) === ''
+            ? '' : stOwnerSection($requestedSection);
+        if ($kind === 'kalibrasi' && $section === '') {
+            throw new RuntimeException('Pilih seksi untuk serah terima kalibrasi.');
         }
-        if (!mysqli_query($konek, 'LOCK TABLES qa_st_dokumen WRITE, qa_st_item WRITE, qa_part READ, qa_alat_registry READ')) {
+        $inputNumbers = $_POST['numbers'] ?? [];
+        if (!is_array($inputNumbers) || array_filter($inputNumbers, static function ($no) {
+            return !is_string($no);
+        })) {
+            throw new RuntimeException('Daftar nomor alat tidak valid.');
+        }
+        $numbers = array_values(array_unique(array_map(static function ($no) {
+            return strtoupper(trim($no));
+        }, $inputNumbers)));
+        $note = is_string($_POST['note'] ?? '') ? trim($_POST['note'] ?? '') : '';
+        if (!$numbers || in_array('', $numbers, true) || strlen($note) > 2000) {
+            throw new RuntimeException('Pilih alat. Keterangan maksimal 2000 karakter.');
+        }
+        // Resolve section permissions before acquiring the MyISAM lock.
+        $accessSql = qaSeksiSql($konek, 'qa_part.seksi_pemilik');
+        if (!mysqli_query(
+            $konek,
+            'LOCK TABLES qa_st_dokumen WRITE, qa_st_item WRITE, qa_part WRITE, qa_alat_registry READ'
+        )) {
             throw new RuntimeException('Serah terima sedang diproses. Coba lagi.');
         }
         $locked = true;
-        $tools = [];
-        foreach ($numbers as $number) {
-            if (stQuery('SELECT id FROM qa_st_item WHERE active_key=?', [$number])) {
-                throw new RuntimeException('Alat ' . $number . ' masih dalam proses serah terima.');
-            }
-            $rows = stQuery("SELECT qa_part.no_part,qa_part.nama_part,qa_part.spesifikasi,qa_part.merk
-                FROM qa_part JOIN qa_alat_registry ON UPPER(TRIM(qa_alat_registry.no_part))=UPPER(TRIM(qa_part.no_part))
-                WHERE UPPER(TRIM(qa_part.no_part))=? AND TRIM(qa_part.seksi_pemilik)=? AND qa_alat_registry.status_alat='AKTIF' LIMIT 1", [$number, $section]);
-            if (!$rows) {
-                throw new RuntimeException('Alat ' . $number . ' tidak aktif atau bukan milik seksi yang dipilih.');
-            }
-            $tools[] = $rows[0];
-        }
-        $year = date('Y');
-        $month = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][(int)date('n')];
-        $seq = (int)stQuery('SELECT COUNT(*) jumlah FROM qa_st_dokumen WHERE YEAR(dibuat_at)=?', [$year])[0]['jumlah'] + 1;
-        $nomor = $seq . '/ST/KALIBRASI/' . $month . '/' . $year;
-        stQuery('INSERT INTO qa_st_dokumen (nomor,seksi,pemberi,dibuat_at) VALUES (?,?,?,NOW())', [$nomor, $section, stActor()]);
-        $id = mysqli_insert_id($konek);
-        try {
-            foreach ($tools as $tool) {
-                stQuery('INSERT INTO qa_st_item (dokumen_id,no_alat,nama_alat,spesifikasi,merk,keterangan,active_key) VALUES (?,?,?,?,?,?,?)',
-                    [$id, $tool['no_part'], $tool['nama_part'], (string)$tool['spesifikasi'], (string)$tool['merk'], $note, strtoupper(trim($tool['no_part']))]);
-            }
-        } catch (Throwable $e) {
-            stQuery('DELETE FROM qa_st_item WHERE dokumen_id=?', [$id]);
-            stQuery('DELETE FROM qa_st_dokumen WHERE id=?', [$id]);
-            throw $e;
-        }
-        $data = ['id' => $id, 'nomor' => $nomor];
+        $data = stCreateDocuments($kind, $section, $numbers, $note, $accessSql);
+
     } else {
         $id = (int)($_POST['id'] ?? 0);
-        stDocument($id);
+        $doc = stDocument($id);
         $ids = array_values(array_unique(array_map('intval', (array)($_POST['items'] ?? []))));
-        $rules = [
-            'receive' => ['serah_terima_qa', 'MENUNGGU_QA', "status='DI_QA',diterima_qa=?,diterima_at=NOW()"],
-            'return' => ['serah_terima_qa', 'DI_QA', "status='MENUNGGU_SEKSI',dikembalikan_qa=?,dikembalikan_at=NOW()"],
-            'finish' => ['serah_terima', 'MENUNGGU_SEKSI', "status='SELESAI',diterima_seksi=?,selesai_at=NOW(),active_key=NULL"],
-            'cancel' => ['serah_terima', 'MENUNGGU_QA', "status='DIBATALKAN',dibatalkan_oleh=?,dibatalkan_at=NOW(),active_key=NULL,alasan_batal=COALESCE(?, '')"]
-        ];
-        if (!isset($rules[$action]) || !$ids) {
-            throw new RuntimeException('Pilih alat dan tindakan yang sesuai.');
-        }
-        list($permission, $expected, $set) = $rules[$action];
+        if (!$ids) throw new RuntimeException('Pilih minimal satu alat.');
+        list($permission, $expected, $set) = stTransition($doc['jenis'] ?? 'kalibrasi', $action);
         qaRbacRequire($konek, $permission, true);
         $reason = trim((string)($_POST['reason'] ?? ''));
         if ($action === 'cancel' && ($reason === '' || strlen($reason) > 2000)) {
             throw new RuntimeException('Isi alasan pembatalan maksimal 2000 karakter.');
         }
-        if (!mysqli_query($konek, 'LOCK TABLES qa_st_item WRITE')) {
+        if (!mysqli_query($konek, 'LOCK TABLES qa_st_item WRITE, qa_part WRITE')) {
             throw new RuntimeException('Dokumen sedang diproses. Coba lagi.');
         }
         $locked = true;
         $marks = implode(',', array_fill(0, count($ids), '?'));
-        $rows = stQuery("SELECT id,status FROM qa_st_item WHERE dokumen_id=? AND id IN ($marks)", array_merge([$id], $ids));
+        $rows = stQuery("SELECT id,status,no_alat FROM qa_st_item WHERE dokumen_id=? AND id IN ($marks)", array_merge([$id], $ids));
         if (count($rows) !== count($ids)) {
             throw new RuntimeException('Pilihan alat tidak sesuai dokumen.');
         }
@@ -114,7 +130,24 @@ try {
         if ($action === 'cancel') {
             $args[] = $reason;
         }
-        stQuery("UPDATE qa_st_item SET $set WHERE dokumen_id=? AND id IN ($marks) AND status=?", array_merge($args, [$id], $ids, [$expected]));
+        if (($doc['jenis'] ?? 'kalibrasi') === 'registrasi') {
+            // One locked statement changes receipt and tool availability together; the DB uses MyISAM.
+            $heldIds = [];
+            foreach ($rows as $row) {
+                $part = stQuery("SELECT id,status_penyerahan FROM qa_part WHERE UPPER(TRIM(no_part))=? AND status_penyerahan IN ('MENUNGGU_SEKSI','DITERIMA_SEKSI')", [strtoupper(trim($row['no_alat']))]);
+                if (!$part) throw new RuntimeException('Status penyerahan alat berubah. Muat ulang daftar.');
+                if ($part[0]['status_penyerahan'] === 'MENUNGGU_SEKSI') $heldIds[] = (int)$part[0]['id'];
+            }
+            $nextState = $action === 'finish' ? 'DITERIMA_SEKSI' : 'HOLD_QA';
+            $nextStatus = $action === 'finish' ? 'aktif' : 'nonaktif';
+            // Legacy registration documents may refer to an already-active tool: retain its availability.
+            $heldIdSql = $heldIds ? implode(',', $heldIds) : '0';
+            $partSet = "qa_part.status=IF(qa_part.id IN ($heldIdSql),'$nextStatus',qa_part.status),qa_part.status_penyerahan=IF(qa_part.id IN ($heldIdSql),'$nextState',qa_part.status_penyerahan)";
+            $itemSet = preg_replace('/^status=/', 'qa_st_item.status=', $set);
+            stQuery("UPDATE qa_st_item JOIN qa_part ON UPPER(TRIM(qa_part.no_part))=UPPER(TRIM(qa_st_item.no_alat)) SET $itemSet,$partSet WHERE qa_st_item.dokumen_id=? AND qa_st_item.id IN ($marks) AND qa_st_item.status=?", array_merge($args, [$id], $ids, [$expected]));
+        } else {
+            stQuery("UPDATE qa_st_item SET $set WHERE dokumen_id=? AND id IN ($marks) AND status=?", array_merge($args, [$id], $ids, [$expected]));
+        }
         $data = true;
     }
     if ($locked) {

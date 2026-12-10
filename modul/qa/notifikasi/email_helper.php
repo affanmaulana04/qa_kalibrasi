@@ -20,7 +20,7 @@ if (!defined('QA_REPORT_URL')) {
         'QA_REPORT_URL',
         $qaReportUrl !== ''
             ? $qaReportUrl
-            : 'http://localhost/qa_kalibrasi/modul/qa/laporan_hasil/report_qa.php?print=1'
+            : 'http://svb-ss1/qa_kalibrasi/modul/qa/laporan_hasil/report_qa.php?print=1'
     );
 }
 
@@ -42,6 +42,13 @@ function qaBuildReportUrl($printToken = '') {
 }
 
 
+function qaIsAllowedTestInbox($email) {
+    $allowed = strtolower(trim((string)getenv('QA_SMTP_TEST_EMAIL')));
+    return filter_var($allowed, FILTER_VALIDATE_EMAIL)
+        && strtolower(trim((string)$email)) === $allowed;
+}
+
+
 // ============================================================
 // KIRIM EMAIL
 // ============================================================
@@ -60,7 +67,10 @@ function qaKirimEmail(
         $mail->isSMTP();
         $mail->Host = 'smtp.gmail.com';
         $mail->SMTPAuth = true;
-        $mail->Username = trim((string)(getenv('QA_SMTP_USER') ?: 'informan.toto@gmail.com'));
+        $mail->Username = trim((string)getenv('QA_SMTP_USER'));
+        if (!filter_var($mail->Username, FILTER_VALIDATE_EMAIL)) {
+            throw new Exception('QA_SMTP_USER harus berisi alamat email pengirim yang valid.');
+        }
 
         $smtpPassword = trim((string)getenv('QA_SMTP_PASSWORD'));
         if ($smtpPassword === '') {

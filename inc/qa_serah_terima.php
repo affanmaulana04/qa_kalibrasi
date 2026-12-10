@@ -3,6 +3,7 @@ session_start();
 require_once __DIR__ . '/inc_koneksi.php';
 require_once __DIR__ . '/qa_rbac.php';
 require_once __DIR__ . '/qa_seksi_akses.php';
+require_once __DIR__ . '/qa_serah_terima_rules.php';
 qaRbacRequireAny($konek, ['serah_terima', 'serah_terima_qa'], true);
 
 function stQuery($sql, $args = []) {

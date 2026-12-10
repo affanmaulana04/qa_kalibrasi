@@ -34,7 +34,7 @@ if ($config['give'] && !$canChooseSection && $error === '') {
     <link rel="stylesheet" href="../../../css/bootstrap.min.css">
     <link rel="stylesheet" href="../../../css/bootstrap-dialog.css">
     <link rel="stylesheet" href="../../../font-awesome-4.3.0/css/font-awesome.min.css">
-    <link rel="stylesheet" href="../../../css/qa_serah_terima.css">
+    <link rel="stylesheet" href="../../../css/qa_serah_terima.css?v=20261204-no-wait-column">
 </head>
 <body>
 <nav class="navbar navbar-default navbar-fixed-top">
@@ -56,9 +56,25 @@ if ($config['give'] && !$canChooseSection && $error === '') {
         <?php if ($error): ?>
             <div class="alert alert-danger"><?= stH($error) ?></div>
         <?php else: ?>
-            <?php if ($config['give']): ?>
+            <div class="st-mode-cards" role="group" aria-label="Jenis serah terima">
+                <button type="button" class="st-mode-card" data-kind="kalibrasi"><i class="fa fa-exchange"></i><span><strong>Serah Terima Kalibrasi</strong></span></button>
+                <button type="button" class="st-mode-card" data-kind="registrasi"><i class="fa fa-inbox"></i><span><strong><?= $config['qa'] ? 'Penyerahan Alat Registrasi' : 'Penerimaan Alat dari QA' ?></strong></span></button>
+            </div>
+            <input type="hidden" id="handover-kind" value="kalibrasi">
+            <h3 id="mode-title" class="form-title"></h3>
+            <p id="handover-flow" class="st-flow"></p>
+            <div id="registration-notice" class="alert alert-info" hidden>Alat baru <b>Belum Diserahkan</b>. Nomor alat sudah terdaftar; alat masuk Masterdata aktif dan jadwal kalibrasi setelah diterima Seksi.</div>
+            <div id="handover-tabs" class="st-tabs" role="group" aria-label="Daftar serah terima">
+                <button type="button" data-tab="process" class="btn btn-default">Proses</button>
+                <button type="button" data-tab="history" class="btn btn-default">Riwayat</button>
+            </div>
+            <?php if ($config['give'] || $config['qa']): ?>
+            <div id="handover-create">
+                <div id="registration-queue-heading" class="st-heading" hidden>
+                    <h4>Belum Diserahkan <span id="registration-queue-count"></span></h4>
+                </div>
                 <div class="form-group">
-                    <label for="section">Seksi Pemilik</label>
+                    <label for="section" id="section-label">Seksi Pemilik</label>
                     <?php if ($canChooseSection): ?>
                         <select id="section" class="form-control">
                             <option value="">-- Pilih Seksi --</option>
@@ -78,8 +94,11 @@ if ($config['give'] && !$canChooseSection && $error === '') {
                     <label for="search-tools">Pilih Alat</label>
                     <input id="search-tools" class="form-control" placeholder="Cari nomor atau nama alat" autocomplete="off">
                     <div class="st-selection-toolbar">
-                        <label class="st-all"><input type="checkbox" id="all-tools"> Pilih semua hasil pencarian</label>
-                        <span id="count" class="text-muted" aria-live="polite">0 alat dipilih</span>
+                        <label class="st-all"><input type="checkbox" id="all-tools"> Pilih semua alat pada daftar</label>
+                        <div aria-live="polite">
+                            <span id="count" class="text-muted">0 alat dipilih</span>
+                            <div id="selected-summary" class="text-muted"></div>
+                        </div>
                     </div>
                     <div id="available" class="st-list" aria-label="Daftar alat seksi">
                         <p class="st-empty text-muted">Pilih seksi terlebih dahulu.</p>
@@ -91,13 +110,19 @@ if ($config['give'] && !$canChooseSection && $error === '') {
                 </div>
                 <button id="submit" class="btn btn-primary" disabled>Serahkan ke QA (0 alat)</button>
                 <hr>
+            </div>
             <?php endif; ?>
-            <div class="st-heading"><h4>Riwayat Serah Terima</h4><button id="reload" class="btn btn-default">Muat Ulang</button></div>
+            <details id="registration-pending" hidden>
+                <summary>Menunggu Diterima Seksi <span id="registration-pending-count"></span></summary>
+                <div id="registration-pending-host"></div>
+            </details>
+            <div id="document-home">
+            <div id="document-area">
             <input id="search-doc" class="form-control" placeholder="Cari nomor dokumen, alat, atau seksi">
             <div id="documents" aria-live="polite"></div>
-            <?php if ($admin): ?>
-                <p style="margin-top:20px"><a href="../../akses/roles.php">Kelola Custom Role &amp; Akses Seksi QA</a></p>
-            <?php endif; ?>
+            <div id="document-pagination" class="st-selection-toolbar" aria-label="Halaman dokumen"></div>
+            </div>
+            </div>
         <?php endif; ?>
     </div>
 </main>
@@ -105,6 +130,6 @@ if ($config['give'] && !$canChooseSection && $error === '') {
 <script src="../../../js/jquery.js"></script>
 <script src="../../../js/bootstrap.min.js"></script>
 <script src="../../../js/bootstrap-dialog.js"></script>
-<script src="../../../js/qa_serah_terima.js"></script>
+<script src="../../../js/qa_serah_terima.js?v=20261207-print-button-footer"></script>
 </body>
 </html>

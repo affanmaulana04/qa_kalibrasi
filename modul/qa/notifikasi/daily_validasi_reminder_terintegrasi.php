@@ -13,6 +13,7 @@ require_once __DIR__ . '/../../../inc/inc_koneksi.php';
 require_once __DIR__ . '/../../../inc/qa_rbac.php';
 
 require_once __DIR__ . '/email_helper.php';
+require_once __DIR__ . '/email_validasi_recipients.php';
 
 require_once __DIR__ . '/email_validasi_pemeriksa.php';
 
@@ -81,7 +82,7 @@ if ($isTest && $testEmail === '') {
 
         "Mode test wajib menggunakan email tujuan.\n"
 
-        . "Contoh: php daily_validasi_reminder.php --test --email=nama@email.com\n"
+        . "Contoh: php daily_validasi_reminder.php --test --email=<alamat-inbox-uji>\n"
 
     );
 
@@ -237,155 +238,6 @@ function qaAmbilPendingValidasi($konek, $statusValidasi) {
 
 
     return $rows;
-
-}
-
-
-
-
-function qaAmbilPenerimaValidasi($konek, $kolomRole, $isTest, $testEmail) {
-
-    if (!in_array($kolomRole, ['pemeriksa', 'penyetuju'], true)) {
-
-        return [];
-
-    }
-
-
-
-    // Nama kolom sudah dibatasi whitelist di atas, bukan berasal dari input user.
-
-    $jenis = $kolomRole === 'pemeriksa' ? 'PEMERIKSAAN' : 'PERSETUJUAN';
-
-    $filterConfig = '';
-    if (!$isTest) {
-        if (!qaValidasiTableExists($konek, 'qa_email_validasi_penerima')) {
-            qaDailyValidasiLog('SKIP ' . $jenis . ': tabel konfigurasi penerima belum ada.');
-            return [];
-        }
-        // Konfigurasi halaman email_validasi.php adalah sumber tunggal.
-        // Tidak fallback ke semua validator jika daftar TUJUAN kosong/nonaktif.
-        $filterConfig = " AND EXISTS (SELECT 1 FROM qa_email_validasi_penerima c
-            WHERE c.user_uid = u.uid
-              AND c.jenis_validasi = '$jenis'
-              AND c.tipe_penerima = 'TUJUAN'
-              AND c.status = 'aktif')";
-    }
-
-    $rbacFilter = "UPPER(COALESCE(u.{$kolomRole}, 'N')) = 'Y'";
-    if (qaRbacReady($konek)) {
-        $permission = $kolomRole === 'pemeriksa'?'approval_pemeriksa':'approval_penyetuju';
-        $rbacFilter = "((NOT EXISTS (SELECT 1 FROM qa_user_roles a0 WHERE a0.uid=u.uid)
-            AND UPPER(COALESCE(u.{$kolomRole},'N'))='Y')
-            OR EXISTS (SELECT 1 FROM qa_user_roles a
-                INNER JOIN qa_roles r ON r.id=a.role_id AND r.aktif=1
-                INNER JOIN qa_role_permissions p ON p.role_id=r.id
-                WHERE a.uid=u.uid AND p.permission_key='$permission'))";
-    }
-
-    $sql = "
-
-        SELECT
-
-            uid,
-
-            uname,
-
-            sapaan,
-
-            email_pembuat,
-
-            {$kolomRole},
-
-            block
-
-        FROM `user` u
-
-        WHERE {$rbacFilter}
-
-          AND UPPER(COALESCE(block, 'N')) <> 'Y'
-
-          AND email_pembuat IS NOT NULL
-
-          AND TRIM(email_pembuat) <> ''
-
-    ";
-
-
-
-    $sql .= $filterConfig;
-
-
-
-    if ($isTest) {
-
-        $safeEmail = $konek->real_escape_string(
-            strtolower(trim((string)$testEmail))
-        );
-
-
-
-        $sql .= "\n AND LOWER(TRIM(email_pembuat)) = LOWER(TRIM('{$safeEmail}'))";
-
-    }
-
-
-
-    $sql .= "\n ORDER BY uname ASC, uid ASC";
-
-
-
-    $res = $konek->query($sql);
-
-
-
-    if (!$res) {
-
-        qaDailyValidasiLog(
-            'ERROR USER ' . strtoupper($kolomRole) . ' | ' . $konek->error
-        );
-
-        return [];
-
-    }
-
-
-
-    $users = [];
-
-    $seen = [];
-
-
-
-    while ($row = $res->fetch_assoc()) {
-
-        $uid = trim((string)($row['uid'] ?? ''));
-
-        $email = strtolower(trim((string)($row['email_pembuat'] ?? '')));
-
-
-
-        // Deduplikasi per UID. Email yang sama tetap boleh dimiliki UID berbeda,
-
-        // karena magic-login token harus selalu mengarah ke user yang tepat.
-
-        if ($uid === '' || $email === '' || isset($seen[$uid])) {
-
-            continue;
-
-        }
-
-
-
-        $seen[$uid] = true;
-
-        $users[] = $row;
-
-    }
-
-
-
-    return $users;
 
 }
 
@@ -1016,9 +868,8 @@ if ($isTest) {
     if (!filter_var($testEmail, FILTER_VALIDATE_EMAIL)) {
         exit("Alamat email test tidak valid.\n");
     }
-    // Mencegah salah kirim ke email karyawan saat testing.
-    if ($testEmail !== 'affanmaulanagamer@gmail.com') {
-        exit("Mode test hanya diizinkan ke inbox pengujian yang disepakati.\n");
+    if (!qaIsAllowedTestInbox($testEmail)) {
+        exit("Isi QA_SMTP_TEST_EMAIL dengan inbox pengujian yang diizinkan.\n");
     }
     $pendingTest = [
         'PEMERIKSAAN' => qaAmbilPendingValidasi($konek, 'menunggu_pemeriksa'),

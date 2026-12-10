@@ -20,6 +20,7 @@ function qaRbacCatalog() {
         'jadwal_bulanan_external' => ['Report', 'Melihat / mencetak Jadwal Kalibrasi Bulanan EXTERNAL (R dan H kosong)'],
         'laporan_bbrau' => ['Report', 'Melihat / mencetak laporan BBRAU'],
         'laporan_hasil' => ['Report', 'Melihat laporan hasil kalibrasi'],
+        'laporan_total_alat' => ['Report', 'Melihat / mencetak total alat internal dan external per seksi (K/V)'],
         'tanggal_merah' => ['Administrasi', 'Mengatur tanggal merah perusahaan'],
         'pengguna' => ['Administrasi', 'Mengelola user dan role (khusus Admin QA)'],
         'konfigurasi_email' => ['Administrasi', 'Mengatur email validasi'],
@@ -125,6 +126,7 @@ function qaRbacCan($db, $permission) {
         'jadwal_bulanan_external' => $any,
         'laporan_bbrau' => $any,
         'laporan_hasil' => $any,
+        'laporan_total_alat' => $any,
     ];
     return !empty($legacy[$permission]);
 }

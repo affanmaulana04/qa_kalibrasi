@@ -26,6 +26,7 @@ $can_monthly = qaRbacCanAny($konek, ['jadwal_bulanan', 'jadwal_bulanan_internal'
 $can_daily = qaRbacCan($konek, 'jadwal_harian');
 $can_bbrau = qaRbacCan($konek, 'laporan_bbrau');
 $can_results = qaRbacCan($konek, 'laporan_hasil');
+$can_total = qaRbacCan($konek, 'laporan_total_alat');
 $can_calendar = qaRbacCan($konek, 'tanggal_merah');
 $can_users = qaRbacCan($konek, 'pengguna');
 $can_mail = qaRbacCan($konek, 'konfigurasi_email');
@@ -35,7 +36,7 @@ $can_schedule_validation = qaRbacCanAny($konek, ['jadwal_bulanan_internal', 'jad
 $can_manage_tables = $can_users || $can_mail || $can_calendar || $can_csv || $can_schedule_validation;
 $can_st = qaRbacCanAny($konek, ['serah_terima', 'serah_terima_qa']);
 $can_qa = $can_st || $can_pembuat || $can_pemeriksa || $can_penyetuju || $can_master;
-$can_reports = $can_bbrau || $can_monthly || $can_daily || $can_results;
+$can_reports = $can_bbrau || $can_monthly || $can_daily || $can_results || $can_total;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -287,6 +288,7 @@ $can_reports = $can_bbrau || $can_monthly || $can_daily || $can_results;
                         <?php if ($can_bbrau): ?><li><a href="modul/qa/laporan_bbrau/laporan_bbrau.php">Laporan BBRAU</a></li><?php endif; ?>
                         <?php if ($can_monthly): ?><li><a href="modul/qa/jadwal_bulanan/laporan_jadwal_bulanan.php">Laporan Jadwal Bulanan</a></li><?php endif; ?>
                         <?php if ($can_daily): ?><li><a href="modul/qa/jadwal_harian/cetak_jadwal.php">Jadwal Harian</a></li><?php endif; ?>
+                        <?php if ($can_total): ?><li><a href="modul/qa/laporan_total_alat/laporan_total_alat.php">Laporan Total Alat</a></li><?php endif; ?>
                         <?php if ($can_results): ?><li><a href="modul/qa/laporan_hasil/laporan_hasil_kalibrasi.php">Laporan Hasil Kalibrasi</a></li><?php endif; ?>
                     </ul>
                         </li>
@@ -298,7 +300,7 @@ $can_reports = $can_bbrau || $can_monthly || $can_daily || $can_results;
                     </ul>
                     <ul class="nav navbar-nav navbar-right">
                         <li class="mega-menu">
-                        <a href="#"><span style="color: #1469EA; font-weight: bold;"><i class="fa fa-user"></i> <?php echo $id_pemakai; ?></span></a>
+                        <a href="#"><span style="color: #1469EA; font-weight: bold;"><i class="fa fa-user"></i> <?php echo $nama_pemakai; ?></span></a>
                         <ul class="dropdown-menu mega-menu">
                                 <div class="container">
                                     <div class="row">

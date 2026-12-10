@@ -43,7 +43,7 @@ foreach ($argv ?? [] as $arg) {
 if ($isTest && $testEmail === '') {
 
     echo "Mode test wajib menggunakan email tujuan.\n";
-    echo "Contoh: php weekly_reminder.php --test --email=nama@email.com\n";
+    echo "Contoh: php weekly_reminder.php --test --email=<alamat-inbox-uji>\n";
 
     exit;
 }

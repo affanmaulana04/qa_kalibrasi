@@ -190,6 +190,7 @@ foreach ($tables as $t) {
     if (!$q)
         continue;
     while ($r = mysqli_fetch_assoc($q)) {
+        if ($t === 'qa_part' && ($r['status_penyerahan'] ?? 'DITERIMA_SEKSI') !== 'DITERIMA_SEKSI') continue;
         // Untuk arsip, created_by registrasi awal masih berada di histori dengan nomor asli.
         if (empty($r['petugas_daftar']) && $t !== 'qa_part') {
             $orig = originalNoPartFromArchive((string)$r['no_part']);

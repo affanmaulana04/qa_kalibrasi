@@ -1,0 +1,354 @@
+body {
+    margin: 0;
+    padding-top: 80px;
+    background: #f3f5f8;
+    color: #222;
+    font-family: Arial, Helvetica, sans-serif;
+}
+
+main {
+    padding: 0 25px;
+}
+
+.navbar-brand img {
+    height: 25px;
+    margin-top: -3px;
+}
+
+.total-controls {
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    padding: 20px;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .05);
+}
+
+.total-controls h3 {
+    margin-top: 0;
+    font-weight: 700;
+    color: #1e3f66;
+}
+
+.total-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+.total-filters .form-group {
+    margin: 0;
+    min-width: 150px;
+}
+
+.total-filters .btn {
+    height: 34px;
+}
+
+.summary {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin: 20px 0;
+}
+
+.summary > div {
+    background: #fff;
+    padding: 16px 20px;
+    border: 1px solid #dbe2e9;
+    border-radius: 6px;
+}
+
+.summary span {
+    display: block;
+    color: #65758b;
+}
+
+.summary strong {
+    font-size: 28px;
+    color: #1e3f66;
+}
+
+.report-sheet {
+    background: #fff;
+    border: 1px solid #ddd;
+    padding: 22px;
+    border-radius: 8px;
+    overflow-x: auto;
+    margin-bottom: 22px;
+}
+
+.report-header {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    margin-bottom: 12px;
+    min-width: 1050px;
+}
+
+.report-title {
+    flex: 1;
+    text-align: center;
+}
+
+.report-title h1 {
+    font-size: 23px;
+    line-height: 1.55;
+    font-weight: bold;
+    margin: 16px 0;
+}
+
+.signature {
+    width: 310px;
+    flex-shrink: 0;
+    font-size: 10px;
+}
+
+.signature p {
+    margin: 0 0 6px;
+    font-weight: bold;
+}
+
+.signature table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+.signature td,
+.signature th {
+    border: 1px solid #333;
+    text-align: center;
+    padding: 4px;
+    overflow-wrap: anywhere;
+}
+
+.signature-space td {
+    height: 60px;
+}
+
+.page-number {
+    text-align: right;
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.total-matrix {
+    width: 100%;
+    min-width: 1500px;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 10px;
+}
+
+.total-matrix td,
+.total-matrix th {
+    border: 1px solid #444;
+    padding: 5px 3px;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.total-matrix thead th {
+    background: #d9d9d9;
+    vertical-align: middle;
+}
+
+.total-matrix .tool-name {
+    text-align: left;
+    font-weight: 600;
+}
+
+.total-matrix .executor th {
+    text-align: left;
+    background: #f3f3f3;
+    font-size: 12px;
+}
+
+.total-matrix .grand-count {
+    font-weight: bold;
+}
+
+.total-matrix .totals {
+    font-weight: bold;
+    background: #e3e3e3;
+}
+
+.total-matrix .combined {
+    background: #d1d1d1;
+}
+
+.empty {
+    padding: 16px !important;
+    color: #666;
+}
+
+.report-note {
+    margin: 12px 0 0;
+    font-size: 11px;
+    color: #555;
+}
+
+@media (max-width: 767px) {
+    .navbar .container-fluid {
+        display: flex;
+        align-items: center;
+    }
+
+    .navbar .navbar-header {
+        flex-shrink: 0;
+    }
+
+    .navbar .navbar-nav {
+        margin: 0;
+    }
+
+    .navbar .navbar-right {
+        margin-left: auto;
+    }
+
+    .navbar .nav > li > a {
+        padding: 15px 10px;
+    }
+
+    .total-filters .form-group {
+        width: 100%;
+    }
+}
+
+@media (max-width: 700px) {
+    main {
+        padding: 12px;
+    }
+
+    .summary {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .report-sheet {
+        padding: 12px;
+    }
+}
+
+@page {
+    size: A3 landscape;
+    margin: 8mm;
+}
+
+.print-only {
+    display: none;
+}
+
+@media print {
+    .print-only {
+        display: block;
+    }
+
+    body {
+        padding-top: 0;
+        background: #fff;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .no-print {
+        display: none !important;
+    }
+
+    main {
+        padding: 0;
+    }
+
+    .report-page {
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        margin: 0;
+        overflow: visible;
+        break-after: page;
+    }
+
+    .report-page:last-child {
+        break-after: auto;
+    }
+
+    .report-header {
+        min-width: 0;
+        min-height: 30mm;
+        margin-bottom: 3mm;
+    }
+
+    .report-title h1 {
+        font-size: 18pt;
+    }
+
+    .signature {
+        width: 65mm;
+        font-size: 7pt;
+    }
+
+    .signature-space td {
+        height: 16mm;
+    }
+
+    .signature th,
+    .signature td {
+        padding: 1mm;
+    }
+
+    .page-number {
+        font-size: 8pt;
+        margin-bottom: 2mm;
+    }
+
+    .total-matrix {
+        min-width: 0;
+        font-size: 6.5pt;
+    }
+
+    .total-matrix td,
+    .total-matrix th {
+        padding: .5mm .5mm;
+    }
+
+    .tool-count-row td,
+    .blank-tool-row td {
+        height: 4.7mm;
+    }
+
+    .total-matrix .executor th {
+        font-size: 8pt;
+    }
+
+    .total-matrix thead {
+        display: table-header-group;
+    }
+
+    .total-matrix tr {
+        break-inside: avoid;
+    }
+
+    .report-note {
+        font-size: 7pt;
+    }
+}
+
+@media screen {
+    .screen-report .tool-count-row:nth-of-type(even) td {
+        background-color: #ffffff;
+    }
+
+    .screen-report .tool-count-row:nth-of-type(odd) td {
+        background-color: #e4ebf3;
+    }
+
+    .screen-report .tool-count-row td {
+        border-bottom-color: #899bad;
+    }
+
+    .screen-report .tool-count-row:hover td {
+        background-color: #cfdfef;
+    }
+}

@@ -522,7 +522,7 @@ html, body {
 .y-grid .y-standard .y-standard-inner{display:grid;grid-template-columns:1fr 1fr;align-items:center;min-height:6mm}
 .y-grid .y-standard .y-standard-inner span{padding:0 .5mm}
 .y-grid .y-spacer td{height:6mm}
-.y-details td:nth-child(1),.y-details td:nth-child(3){width:20%}.y-details td:nth-child(2),.y-details td:nth-child(4){width:30%}
+.y-details td:nth-child(1),.y-details td:nth-child(2){width:25%}.y-details td:nth-child(3){width:33.3333%}.y-details td:nth-child(4){width:16.6667%}
 .y-details td{height:5.8mm}.y-details .y-note{height:20mm;vertical-align:top}
 .y-footer{margin-top:auto;padding-top:3mm}.y-city{width:96mm;margin-left:auto;padding:1mm 0}
 .y-sign{width:96mm;margin-left:auto;text-align:center}.y-sign th,.y-sign td{font-weight:normal}
@@ -1233,6 +1233,15 @@ td.qa-header-colon {
 
     let data;
     const qaEscText = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+    // Preserve typed precision (2.0500); repair only long repeated floating-point tails.
+    const qaResolutionText = value => String(value ?? '').replace(/[+-]?\d+[.,]\d+(?:e[+-]?\d+)?/gi, token => {
+        const fraction = token.split(/[.,]/)[1].split(/e/i)[0];
+        if (fraction.length < 13 || !/(?:9{8,}\d{0,2}|0{8,}[1-9]\d{0,2})$/.test(fraction)) return token;
+        const number = Number(token.replace(',', '.'));
+        if (!Number.isFinite(number)) return token;
+        const clean = String(Number(number.toPrecision(15)));
+        return token.includes(',') ? clean.replace('.', ',') : clean;
+    });
     const qaSignatureName = (v) => { if (v === null || v === undefined) return ''; const s = String(v).trim(); if (!s || s === '///') return ''; return qaEscText(s); };
     const qaApprovalDate = (role) => {
         if ((role === 'pemeriksa' || role === 'penyetuju') && !data['signature_' + role]) return '';
@@ -1262,6 +1271,7 @@ td.qa-header-colon {
     };
     try {
         data = JSON.parse(raw);
+        data.resolusi = qaResolutionText(data.resolusi);
         data.signature_pembuat = data.signature_pembuat !== false;
         data.signature_pemeriksa = !!data.signature_pemeriksa;
         data.signature_penyetuju = !!data.signature_penyetuju;
@@ -1376,7 +1386,7 @@ td.qa-header-colon {
     data.nama_alat = pick(data.nama_alat, data.nama_part, headerSnap.nama_alat, headerSnap.nama_part);
 
     data.spesifikasi = pick(data.spesifikasi, headerSnap.spesifikasi);
-    data.resolusi = pick(data.resolusi, headerSnap.resolusi);
+    data.resolusi = qaResolutionText(pick(data.resolusi, headerSnap.resolusi));
     data.ukuran = pick(data.ukuran, headerSnap.ukuran);
     data.type = pick(data.type, headerSnap.type);
     data.seksi_pemilik = pick(data.seksi_pemilik, data.seksi, headerSnap.seksi_pemilik, headerSnap.seksi);
@@ -1824,6 +1834,12 @@ td.qa-header-colon {
     if (data.format === 'P') data.hasil_array = normalizePItems(data.hasil_array);
 
     /* F selalu aman walaupun sec1/sec2/sec3 belum ada karena payload lama. */
+    const formatFComputed = value => {
+        const text = String(value ?? '').trim().replace(',', '.');
+        if (!text || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return value;
+        const number = Number(text);
+        return Number.isFinite(number) ? number.toFixed(4) : value;
+    };
     const normalizeFData = (raw) => {
         const root = safeObj(raw);
         let sec2 = toArray(root.sec2);
@@ -1843,6 +1859,7 @@ td.qa-header-colon {
             ...root,
             sec1: {
                 ...sec1,
+                deviasi: formatFComputed(sec1.deviasi),
                 standar: pick(sec1.standar, sec1.std, sec1.standard, data.reg_f_std_sec1),
                 hasil: pick(sec1.hasil, sec1.actual)
             },
@@ -1850,6 +1867,7 @@ td.qa-header-colon {
                 const stdObj = data.standard_points[i] || {};
                 return {
                     ...safeObj(x),
+                    koreksi: formatFComputed(x.koreksi),
                     standar: pick(x.standar, x.std, x.standard, stdObj.standar)
                 };
             }),
@@ -1861,7 +1879,7 @@ td.qa-header-colon {
                 kanan: pick(sec3.kanan),
                 depan: pick(sec3.depan),
                 kiri: pick(sec3.kiri),
-                perbedaan: pick(sec3.perbedaan),
+                perbedaan: formatFComputed(pick(sec3.perbedaan)),
                 hasil: pick(sec3.hasil, sec3.actual)
             }
         };
@@ -1906,10 +1924,9 @@ td.qa-header-colon {
         });
     }
 
-<?php if (isset($qaReportPayload)): ?>
-    // The embedded multi-alat renderer consumes the same normalized snapshot.
+    // Both print entry points expose the same normalized snapshot to print finishing.
     window.qaExcelPrintData = data;
-<?php endif; ?>
+    const qaStopwatchAA = data.format === 'AA' && /stop\s*watch/i.test(String(data.nama_alat || data.nama_part || ''));
     const qaCleanReport = () => {
         const root = document.getElementById('report');
         if (!root) return;
@@ -2044,6 +2061,81 @@ td.qa-header-colon {
 
 
     // ================= FORMAT S / Z — TABEL HASIL SESUAI FORM ACUAN =================
+    if (['AC', 'AD'].includes(data.format)) {
+        // Electrical instruments use their own grid, not the generic gauge fallback.
+        const esc = qaEscText;
+        const show = v => String(v ?? '').trim() ? esc(String(v).trim()) : '///';
+        const number = v => {
+            const text = String(v ?? '').trim().replace(',', '.');
+            return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : NaN;
+        };
+        const date = v => {
+            const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+            return m ? m[3] + '-' + m[2] + '-' + m[1] : show(v);
+        };
+        const ac = data.format === 'AC';
+        const difference = row => {
+            const ref = number(ac ? row.standar : row.alat_std), actual = number(row.hasil ?? row.actual);
+            return Number.isFinite(ref) && Number.isFinite(actual) ? String(Number((ref - actual).toFixed(6))) : '';
+        };
+        const rows = Array.isArray(data.hasil_array) ? data.hasil_array : [];
+        let body = '';
+        let firstUnitAC = 'V';
+        if (ac) {
+            const groups = [];
+            rows.forEach(row => {
+                const unit = String(row.unit || row.satuan || '').toUpperCase();
+                let group = groups.find(g => g.unit === unit);
+                if (!group) { group = {unit, rows:[]}; groups.push(group); }
+                group.rows.push(row);
+            });
+            const gap = () => '<tr class="ac-group-gap">' + '<td></td>'.repeat(5) + '</tr>';
+            groups.forEach((group, groupIndex) => {
+                const unit = {V:'V', MV:'mV', OHM:'Ω'}[group.unit] || group.unit;
+                if (groupIndex === 0) firstUnitAC = unit;
+                else body += gap() + '<tr class="qa-unit-row ac-unit-row"><td>NO</td>' + Array.from({length:4}, () => '<td>( ' + show(unit) + ' )</td>').join('') + '</tr>';
+                let previousSetting, blockNumber = 0;
+                group.rows.forEach((r, i) => {
+                    const setting = Number.isFinite(number(r.setting)) ? number(r.setting) : String(r.setting ?? '').trim();
+                    if (group.unit === 'V' && i > 0 && setting !== previousSetting) {
+                        body += gap();
+                        blockNumber = 0;
+                    }
+                    previousSetting = setting;
+                    blockNumber++;
+                    body += '<tr class="ac-measurement"><td>' + blockNumber + '</td><td>' + show(r.setting) + '</td><td>' + show(r.standar) + '</td><td>' + show(r.hasil) + '</td><td>' + show(difference(r)) + '</td></tr>';
+                });
+            });
+        } else {
+            const tol = number(String(data.toleransi_global || data.toleransi || '').trim().replace(/,/g, '.').replace(/^\s*(?:±|\+\/-)\s*/, '').match(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)/)?.[0]);
+            rows.forEach((r, i) => {
+                const diff = difference(r);
+                const verdict = diff !== '' && Number.isFinite(tol) && tol >= 0 ? (Math.abs(Number(diff)) <= tol + 1e-9 ? 'Lulus' : 'Tidak Lulus') : '';
+                body += '<tr><td>' + show(r.display || i + 1) + '</td><td>' + show(r.setting) + '</td><td>' + show(r.hasil ?? r.actual) + '</td><td>' + show(r.alat_std) + '</td><td>' + show(diff) + '</td><td>' + show(verdict) + '</td></tr>';
+            });
+        }
+        const cols = ac ? [9,27,9,27,28] : [10,20,20,15,18,17];
+        const heads = ac ? ['NO','SETTING','STANDAR','HASIL','KOREKSI'] : ['DISPLAY','SETTING<br>( SV )','ACTUAL<br>( PV )','ALAT STD','SELISIH','PERTIMBANGAN<br>KELULUSAN'];
+        const headerRows = ac
+            ? '<tr><th rowspan="2">NO</th>' + heads.slice(1).map(h => '<th>' + h + '</th>').join('') + '</tr><tr class="qa-unit-row ac-unit-row">' + Array.from({length:4}, () => '<td>( ' + show(firstUnitAC) + ' )</td>').join('') + '</tr>'
+            : '<tr>' + heads.map(h => '<th>' + h + '</th>').join('') + '</tr>';
+        const info = (a,b,c,d) => '<tr><td>'+a+'</td><td>'+show(b)+'</td><td>'+c+'</td><td>'+show(d)+'</td></tr>';
+        document.getElementById('report').innerHTML = `<div class="report report-electrical">
+            <div class="qa-electrical-company">PT. SURYA TOTO INDONESIA Tbk.</div><div class="qa-electrical-title">LAPORAN PEMERIKSAAN</div>
+            <table class="info-electrical">${info('NO. LAPORAN',data.no_laporan,'SEKSI',data.seksi_pemilik || data.seksi)}
+            <tr><td>NAMA ALAT</td><td>${show(data.nama_alat || data.nama_part)}</td><td rowspan="2">PETUGAS PERIKSA</td><td rowspan="2">${qaSignatureName(data.operator || data.petugas)}</td></tr>
+            <tr><td>NO. ALAT</td><td>${show(data.no_part || data.no_alat)}</td></tr>
+            <tr><td>SPESIFIKASI</td><td>${show(data.spesifikasi)}</td><td rowspan="2">TANGGAL PERIKSA</td><td rowspan="2">${date(data.tanggal_periksa)}</td></tr><tr><td>RESOLUSI</td><td>${show(data.resolusi)}</td></tr></table>
+            <div class="hasil-title-electrical">HASIL PEMERIKSAAN</div>
+            <table class="result-electrical${ac ? ' ac-results' : ''}"><colgroup>${cols.map(w => '<col style="width:'+w+'%">').join('')}</colgroup><thead>${headerRows}</thead><tbody>${body || '<tr>' + heads.map(() => '<td>///</td>').join('') + '</tr>'}</tbody></table>
+            <table class="detail-electrical">${info('METODE',data.metode || data.metode_uji,'KELEMBABAN RUANGAN',data.kelembapan ? qaHumidityValue(data.kelembapan)+' %' : '')}
+            ${info('STANDAR UJI',data.standar_uji,'STANDAR TOLERANSI',data.toleransi_global || data.toleransi)}${info('TRACEABILITY',data.traceability,'KEPUTUSAN',data.status_final || data.keputusan)}
+            ${info('SUHU RUANGAN',data.suhu ? qaSuhuValue(data.suhu)+' °C' : '','PERIKSA BERIKUTNYA',date(data.jadwal_berikutnya))}
+            <tr><td colspan="4" class="qa-electrical-note">KETERANGAN :<br>${qaKeterangan(data.keterangan)}</td></tr></table>
+            <div class="city-electrical">TANGERANG, ${date(data.tanggal_periksa)}</div><table class="sign-electrical"><tr><th>DIBUAT</th><th>DIPERIKSA</th><th>DISETUJUI</th></tr>
+            <tr class="qa-sign-space"><td>${qaSignatureName(data.operator || data.petugas)}</td><td>${qaSignatureName(data.pemeriksa || data.foreman)}<br>${qaApprovalDate('pemeriksa')}</td><td>${qaSignatureName(data.penyetuju || data.supervisor)}<br>${qaApprovalDate('penyetuju')}</td></tr><tr><td>PETUGAS</td><td>FOREMAN</td><td>SUPERVISOR</td></tr></table><div class="doc-electrical">STIS-CMFG4-05/R4</div></div>`;
+        return;
+    }
     if (String(data.format || data.format_laporan || '').toUpperCase() === 'AF') {
         const esc = qaEscText;
         const show = value => String(value ?? '').trim() ? esc(String(value).trim()) : '///';
@@ -2232,10 +2324,11 @@ td.qa-header-colon {
             <div class="y-content">
               <div class="y-title">${esc(title)}</div>
               <table class="y-info">
-                <tr><td>NO LAPORAN</td><td>${print(data.no_laporan)}</td><td>SEKSI</td><td>${print(data.seksi_pemilik||data.seksi)}</td></tr>
-                <tr><td>NAMA ALAT</td><td>${print(data.nama_part||data.nama_alat)}</td><td>PETUGAS PERIKSA</td><td>${qaSignatureName(data.operator||data.petugas)}</td></tr>
-                <tr><td>NOMOR ALAT</td><td>${print(data.no_part||data.no_alat)}</td><td>TANGGAL PERIKSA</td><td>${formatDate(data.tanggal_periksa)}</td></tr>
-                <tr><td>SPESIFIKASI</td><td>${print(data.spesifikasi)}</td><td>RESOLUSI</td><td>${print(data.resolusi)}</td></tr>
+                <tr><td>NO. LAPORAN</td><td>${print(data.no_laporan)}</td><td>SEKSI</td><td>${print(data.seksi_pemilik||data.seksi)}</td></tr>
+                <tr><td>NAMA ALAT</td><td>${print(data.nama_part||data.nama_alat)}</td><td rowspan="2">PETUGAS PERIKSA</td><td rowspan="2" style="text-align:center">${qaSignatureName(data.operator||data.petugas)}</td></tr>
+                <tr><td>NO. ALAT</td><td>${print(data.no_part||data.no_alat)}</td></tr>
+                <tr><td>SPESIFIKASI</td><td>${print(data.spesifikasi)}</td><td>TANGGAL PERIKSA</td><td style="text-align:center">${formatDate(data.tanggal_periksa)}</td></tr>
+                <tr><td>RESOLUSI</td><td>${print(data.resolusi)}</td><td></td><td></td></tr>
               </table>
               <div class="y-results-heading">HASIL PEMERIKSAAN</div>
               <table class="y-grid">
@@ -2244,10 +2337,10 @@ td.qa-header-colon {
                 <tbody>${body}</tbody>
               </table>
               <table class="y-details">
-                <tr><td>METODE</td><td>${print(data.metode||data.metode_uji)}</td><td>STANDAR UJI</td><td>${print(data.standar_uji)}</td></tr>
+                <tr><td>METODE</td><td>${print(data.metode||data.metode_uji)}</td><td>KELEMBABAN RUANGAN</td><td style="text-align:center">${print(data.kelembapan)}</td></tr>
+                <tr class="y-standard-row"><td>STANDAR UJI</td><td>${print(data.standar_uji)}</td><td>STANDAR TOLERANSI</td><td style="text-align:center">${print(data.toleransi_global||data.toleransi)}</td></tr>
                 <tr><td>TRACEABILITY</td><td>${print(data.traceability)}</td><td>KEPUTUSAN</td><td style="font-weight:bold;text-align:center">${keputusan}</td></tr>
-                <tr><td>SUHU RUANGAN</td><td>${print(data.suhu)}</td><td>KELEMBAPAN RUANGAN</td><td>${print(data.kelembapan)}</td></tr>
-                <tr><td>PEMERIKSAAN BERIKUTNYA</td><td>${formatDate(data.jadwal_berikutnya||data.periode_berikutnya)}</td><td></td><td></td></tr>
+                <tr><td>SUHU RUANGAN</td><td>${print(data.suhu)}</td><td>PERIKSA BERIKUTNYA</td><td style="text-align:center">${formatDate(data.jadwal_berikutnya||data.periode_berikutnya)}</td></tr>
                 <tr><td colspan="4" class="y-note"><b>KETERANGAN :</b><br>${qaKeterangan(data.keterangan)}</td></tr>
               </table>
               <div class="y-footer">
@@ -2379,8 +2472,12 @@ td.qa-header-colon {
                 body+=`<tr><td class="bagian-v">${i===0?eV(group.charAt(0)+group.slice(1).toLowerCase()):''}</td><td>${eV(r.standar)}</td><td>${eV(r.hasil)}</td><td>${Number.isFinite(kor)?kor.toFixed(2):eV(r.koreksi)}</td><td>${eV(kep==='-'?'':kep)}</td></tr>`;
             });
         });
-        const extras=all.filter(r=>!order.includes(String(r.bagian||'').trim().toUpperCase()));
+        const isParallelV=r=>String(r.meta||'').toUpperCase()==='V_KESEJAJARAN'||/^(?:PERIKSA\s+)?KESEJAJARAN$/i.test(rawV(r.bagian));
+        const extras=all.filter(r=>!order.includes(String(r.bagian||'').trim().toUpperCase())&&!isParallelV(r));
         extras.forEach(function(r,i){const st=nV(r.standar),hs=nV(r.hasil),kor=Number.isFinite(st)&&Number.isFinite(hs)?st-hs:nV(r.koreksi);body+=`<tr><td class="bagian-v">${eV(r.bagian)}</td><td>${eV(r.standar)}</td><td>${eV(r.hasil)}</td><td>${Number.isFinite(kor)?kor.toFixed(2):eV(r.koreksi)}</td><td>${eV(r.status)}</td></tr>`;});
+        const parallelV=all.find(isParallelV)||{};
+        const parallelValueV=key=>rawV(parallelV[key])?eV(parallelV[key]):'';
+        body+=`<tr class="parallel-v"><td rowspan="2" class="bagian-v">Periksa Kesejajaran</td><td>Atas</td><td>Tengah</td><td>Bawah</td><td rowspan="2">${parallelValueV('status')}</td></tr><tr class="parallel-v"><td>${parallelValueV('atas')}</td><td>${parallelValueV('tengah')}</td><td>${parallelValueV('bawah')}</td></tr>`;
         const kep=String(data.keputusan||data.status_final||'').toUpperCase(),tol=rawV(data.toleransi_global||data.toleransi),satuan=rawV(data.satuan)||'mm';
         // FORMAT V PRINT V2 - KELEMBAPAN SELALU TAMPIL KHUSUS FORMAT V, FORMAT LAIN TIDAK DIUBAH
         const humV=rawV(data.kelembapan),metodeV=rawV(data.metode||data.metode_uji),showMetodeV=metodeV!==''&&metodeV!=='-';
@@ -2470,7 +2567,7 @@ td.qa-header-colon {
         return;
     }
 
-    if (data.format === 'AA') {
+    if (data.format === 'AA' && !qaStopwatchAA) {
         const escapeAA = value => value === null || value === undefined || String(value).trim() === ''
             ? '///' : String(value).trim().replace(/&/g, '&amp;').replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
@@ -2480,13 +2577,13 @@ td.qa-header-colon {
             return match ? match[3] + ' - ' + match[2] + ' - ' + match[1] : escapeAA(value);
         };
         const actual = Array.isArray(data.hasil_array) ? data.hasil_array : [];
-        const masters = Array.isArray(data.standard_points) && data.standard_points.length === 3
-            ? data.standard_points : (actual.length === 3 ? actual : []);
+        const masters = Array.isArray(data.standard_points) && data.standard_points.length
+            ? data.standard_points : (actual.some(r => plainAA(r.hasil) !== '') ? actual.filter((r, i) => i % 3 === 0) : actual);
         let body = '';
-        for (let group = 0; group < 3; group++) {
+        for (let group = 0; group < masters.length; group++) {
             const master = masters[group] || actual[group * 3] || {};
             for (let repeat = 0; repeat < 3; repeat++) {
-                const row = actual.length === 9 ? actual[group * 3 + repeat] || {} : {};
+                const row = actual.length === masters.length * 3 ? actual[group * 3 + repeat] || {} : {};
                 const standard = plainAA(master.standar || row.standar);
                 const measured = plainAA(row.hasil);
                 const difference = Number(measured.replace(',', '.')) - Number(standard.replace(',', '.'));
@@ -2541,16 +2638,21 @@ td.qa-header-colon {
     }
 
 // ================= FORM U (LAPORAN KALIBRASI) =================
-    if (String(data.format || '').toUpperCase() === 'U') {
+    if (String(data.format || '').toUpperCase() === 'U' || qaStopwatchAA) {
         const eU=v=>(v===null||v===undefined||String(v).trim()===''?'///':String(v).trim().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;'));
         const rawU=v=>(v===null||v===undefined?'':String(v).trim());
         const nU=v=>{const n=parseFloat(String(v??'').replace(',','.').replace(/[^0-9+\-.]/g,''));return Number.isFinite(n)?n:NaN;};
         const dU=v=>{if(!v)return'///';const m=String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+' - '+m[2]+' - '+m[1]:eU(v);};
         const rows=Array.isArray(data.hasil_array)?data.hasil_array.filter(Boolean):[]; let body='';
-        rows.forEach((r,i)=>{const st=nU(r.standar),hs=nU(r.hasil),kor=Number.isFinite(st)&&Number.isFinite(hs)?st-hs:nU(r.koreksi);body+=`<tr><td>${i+1}</td><td>${eU(r.standar)}</td><td>${eU(r.hasil)}</td><td>${Number.isFinite(kor)?kor.toFixed(3):eU(r.koreksi)}</td></tr>`;});
+        const perPointU=!qaStopwatchAA && rows.some(r=>String(r.u_toleransi_per_titik??'0')==='1');
+        rows.forEach((r,i)=>{const st=nU(r.standar),hs=nU(r.hasil),kor=Number.isFinite(st)&&Number.isFinite(hs)?st-hs:nU(r.koreksi);
+            const toleranceU=rawU(r.toleransi).replace(/^(?:±|\+\/-|[+-])\s*/, '');
+            const standardU=perPointU?`<div class="u-standard-values" style="display:grid;grid-template-columns:1fr 1fr"><span>${eU(r.standar)}</span><span class="u-point-tolerance">${toleranceU?'± '+eU(toleranceU):''}</span></div>`:eU(r.standar);
+            body+=`<tr><td>${i+1}</td><td>${standardU}</td><td>${eU(r.hasil)}</td><td>${Number.isFinite(kor)?kor.toFixed(qaStopwatchAA ? 2 : 3):eU(r.koreksi)}</td></tr>`;
+        });
         for(let i=0;i<Math.max(0,10-rows.length);i++)body+='<tr class="blank-u"><td></td><td></td><td></td><td></td></tr>';
         // FORMAT U PRINT V5 - METODE/KELEMBAPAN '-' DIHILANGKAN BESERTA KOTAKNYA, TANPA GARIS CORET
-        const kep=String(data.keputusan||data.status_final||'').toUpperCase(),tol=rawU(data.toleransi_global||data.toleransi),satuan=rawU(data.satuan)||'mm';
+        const kep=String(data.keputusan||data.status_final||'').toUpperCase(),tol=perPointU?'':rawU(data.toleransi_global||data.toleransi),satuan=rawU(data.satuan)||'mm';
         const humU=rawU(data.kelembapan), metodeU=rawU(data.metode||data.metode_uji);
         const showMetodeU=(metodeU!=='' && metodeU!=='-');
         const showHumU=(humU!=='' && humU!=='-');
@@ -2602,16 +2704,18 @@ td.qa-header-colon {
         const nogambar=rawT(data.no_gambar)||rawT(rows.find(r=>rawT(r.no_gambar))?.no_gambar);
         const sharedSpec=rawT(rows.find(r=>rawT(r.spesifikasi_standar||r.spesifikasi_alat_standar))?.spesifikasi_standar)||rawT(rows.find(r=>rawT(r.spesifikasi_alat_standar))?.spesifikasi_alat_standar)||rawT(data.spesifikasi_alat_standar)||rawT(data.standar_uji);
         const sharedRes=rawT(rows.find(r=>rawT(r.resolusi_standar||r.resolusi_alat_standar))?.resolusi_standar)||rawT(rows.find(r=>rawT(r.resolusi_alat_standar))?.resolusi_alat_standar)||rawT(data.resolusi_alat_standar);
+        let resolutionText=sharedRes;
+        while(resolutionText.startsWith('(') && resolutionText.endsWith(')')) resolutionText=resolutionText.slice(1,-1).trim();
         const sharedNoStd=rawT(rows.find(r=>rawT(r.no_alat_standar))?.no_alat_standar)||rawT(data.no_alat_standar);
         const body=rows.map((r,i)=>{
             const absLo=Number.isFinite(r._lo)?Math.abs(r._lo):NaN, absHi=Number.isFinite(r._hi)?Math.abs(r._hi):NaN;
-            const tol=(Number.isFinite(absLo)?'-'+Number(absLo.toFixed(6)).toString():'')+' / '+(Number.isFinite(absHi)?'+'+Number(absHi.toFixed(6)).toString():'');
+            const tol=Number.isFinite(absLo)&&Number.isFinite(absHi)&&absLo===absHi?'± '+Number(absLo.toFixed(6)).toString():(Number.isFinite(absLo)?'-'+Number(absLo.toFixed(6)).toString():'')+' / '+(Number.isFinite(absHi)?'+'+Number(absHi.toFixed(6)).toString():'');
             const std=`<div class="std-t"><b>${escT(r.standar)}</b> &nbsp; ${escT(tol)}<div class="range-t">( ${escT(fmtT(r._min))} ~ ${escT(fmtT(r._max))} )</div></div>`;
             const depan=depanVals(r), belakang=belakangVals(r);
             const d1=depan[0]||'', d2=depan[1]||'', b1=belakang[0]||'', b2=belakang[1]||'';
             // Kode warna Format T berasal dari input per baris pada Update Hasil Kalibrasi.
             const kode=rawT(r.kode_warna)||rawT(r.kodeWarna)||rawT(r.warna)||rawT(data.kode_warna);
-            return `<tr>${i===0?`<td rowspan="${rows.length}">1</td><td rowspan="${rows.length}">${escT(data.no_part||data.no_alat)}</td><td rowspan="${rows.length}">${escT(data.spesifikasi)} ${rawT(data.toleransi)?'&nbsp; '+escT(data.toleransi):''}</td><td rowspan="${rows.length}"><div>${escT(sharedSpec)}</div>${rawT(sharedRes)?`<div style="margin-top:1.2mm">(${escT(sharedRes)})</div>`:''}</td><td rowspan="${rows.length}">${escT(sharedNoStd)}</td>`:''}<td class="posisi-t">${escT(r.posisi)}</td><td>${std}</td><td class="hasil-box-t">${escT(d1)}</td><td class="hasil-box-t">${escT(d2)}</td><td class="hasil-box-t">${escT(b1)}</td><td class="hasil-box-t">${escT(b2)}</td><td>${escT(kode)}</td>${i===0?`<td rowspan="${rows.length}" class="shared-t"><b>${escT(kep)}</b></td><td rowspan="${rows.length}" class="shared-t">${shortT(data.jadwal_berikutnya||data.periksa_berikut)}</td><td rowspan="${rows.length}" class="shared-t">${escT(nogambar)}</td>`:''}</tr>`;
+            return `<tr>${i===0?`<td rowspan="${rows.length}">1</td><td rowspan="${rows.length}">${escT(data.no_part||data.no_alat)}</td><td rowspan="${rows.length}">${escT(data.spesifikasi)} ${rawT(data.toleransi)?'&nbsp; '+escT(data.toleransi):''}</td><td rowspan="${rows.length}"><div>${escT(sharedSpec)}</div>${rawT(sharedRes)?`<div style="margin-top:1.2mm">(${escT(resolutionText)})</div>`:''}</td><td rowspan="${rows.length}">${escT(sharedNoStd)}</td>`:''}<td class="posisi-t">${escT(r.posisi)}</td><td>${std}</td><td class="hasil-box-t">${escT(d1)}</td><td class="hasil-box-t">${escT(d2)}</td><td class="hasil-box-t">${escT(b1)}</td><td class="hasil-box-t">${escT(b2)}</td><td>${escT(kode)}</td>${i===0?`<td rowspan="${rows.length}" class="shared-t"><b>${escT(kep)}</b></td><td rowspan="${rows.length}" class="shared-t">${shortT(data.jadwal_berikutnya||data.periksa_berikut)}</td><td rowspan="${rows.length}" class="shared-t">${escT(nogambar)}</td>`:''}</tr>`;
         }).join('');
         document.getElementById('report').innerHTML=`<div class="report report-t"><div class="company-t">PT. SURYA TOTO INDONESIA Tbk.</div><div class="top-t"><div class="title-t">LAPORAN PEMERIKSAAN GAUGE</div><div class="datebox-t"><table><tr><td colspan="3" style="text-align:left">Tanggal : ${longT(data.tanggal_periksa)}</td></tr><tr><th>DIBUAT</th><th>DIPERIKSA</th><th>DISETUJUI</th></tr><tr style="height:15mm"><td style="vertical-align:bottom">${qaSignatureName(data.operator||data.petugas)}</td><td style="vertical-align:bottom">${qaSignatureName(data.pemeriksa||data.foreman)}<br>${qaApprovalDate('pemeriksa')}</td><td style="vertical-align:bottom">${qaSignatureName(data.penyetuju||data.supervisor)}<br>${qaApprovalDate('penyetuju')}</td></tr><tr><td>PETUGAS</td><td>FOREMAN</td><td>SUPERVISOR</td></tr></table></div></div><div class="head-t"><table><tr><td>NO LAPORAN</td><td>: ${escT(data.no_laporan)}</td><td>ALAT STANDAR</td><td>: ${escT(data.standar_uji)}</td></tr><tr><td>NAMA ALAT</td><td>: ${escT(data.nama_alat||data.nama_part)}</td><td>TRACEABILITY</td><td>: ${escT(data.traceability)}</td></tr><tr><td>METODE</td><td>: ${escT(data.metode)}</td><td>SUHU / HUMIDITY</td><td>: ${escT(qaSuhuValue(data.suhu))} °C / ${escT(qaHumidityValue(data.kelembapan))} %</td></tr><tr><td>SEKSI</td><td>: ${escT(data.seksi_pemilik||data.seksi)}</td><td>TANGGAL PERIKSA</td><td>: ${longT(data.tanggal_periksa)}</td></tr></table></div><div class="page-t">HAL : 1 / 1</div><table class="grid-t"><thead><tr><th rowspan="2" class="t-no">NO</th><th rowspan="2" class="t-noalat">NO ALAT</th><th rowspan="2" class="t-spek">SPESIFIKASI</th><th colspan="2">ALAT STANDAR YANG DIPAKAI</th><th rowspan="2" class="t-posisi">POSISI<br>UKUR</th><th rowspan="2" class="t-std">STD UKURAN</th><th colspan="4">HASIL UKUR</th><th rowspan="2" class="t-warna">KODE<br>WARNA</th><th rowspan="2" class="t-kep">KEP</th><th rowspan="2" class="t-next">TANGGAL PERIKSA<br>BERIKUTNYA</th><th rowspan="2" class="t-gambar">NO<br>GAMBAR</th></tr><tr><th class="t-stdspec">SPESIFIKASI</th><th class="t-stdno">NO ALAT</th><th colspan="2">DEPAN</th><th colspan="2">BELAKANG</th></tr></thead><tbody>${body}</tbody></table><div class="ket-t"><b>KETERANGAN :</b><br>${qaKeterangan(data.keterangan)}</div><div class="foot-t">STIS-CMFG4-06 / R1</div></div>`;
         return;
@@ -3134,15 +3238,17 @@ td.qa-header-colon {
 
         const tolAxisFallback = axisRows.find(r => String(r.toleransi_x || r.toleransi_axis || '').trim() !== '');
         const tolAngleFallback = angleRows.find(r => String(r.toleransi_angle || r.toleransi_sudut || '').trim() !== '');
-        const tolAxisText = raw(data.toleransi_axis) ? data.toleransi_axis : (tolAxisFallback ? (tolAxisFallback.toleransi_x || tolAxisFallback.toleransi_axis || '') : '');
-        const tolAngleText = raw(data.toleransi_sudut) ? data.toleransi_sudut : (tolAngleFallback ? (tolAngleFallback.toleransi_angle || tolAngleFallback.toleransi_sudut || '') : '');
-        const tolSudutMenit = parseFloat(tolAngleText);
-        const tolSudutDetik = Number.isFinite(tolSudutMenit)
-            ? (tolSudutMenit * 60)
+        const tolAxisText = tolAxisFallback ? (tolAxisFallback.toleransi_axis || tolAxisFallback.toleransi_x || '') : data.toleransi_axis;
+        const tolAngleText = tolAngleFallback ? (tolAngleFallback.toleransi_angle || tolAngleFallback.toleransi_sudut || '') : data.toleransi_sudut;
+        // Registration's ANGLE tolerance is in degrees; the parenthesis is arcminutes.
+        const tolSudutDerajat = parseFloat(String(tolAngleText ?? '').replace(',', '.').replace(/^[±+\s]+/, ''));
+        const tolSudutDerajatText = Number.isFinite(tolSudutDerajat) ? String(Math.abs(tolSudutDerajat)) : '///';
+        const tolSudutMenit = Number.isFinite(tolSudutDerajat)
+            ? (Math.abs(tolSudutDerajat) * 60)
             : null;
-        const tolSudutDetikText = tolSudutDetik === null
+        const tolSudutMenitText = tolSudutMenit === null
             ? '///'
-            : String(Number(tolSudutDetik.toFixed(4)));
+            : String(Number(tolSudutMenit.toFixed(4)));
 
         document.getElementById('report').innerHTML = `
         <div class="report report-m">
@@ -3231,11 +3337,11 @@ td.qa-header-colon {
                     <td>STANDAR TOLERANSI</td>
                     <td>
                         AXIS&nbsp;&nbsp;± ${esc(tolAxisText)} mm<br>
-                        SUDUT&nbsp;&nbsp;± ${esc(tolAngleText)}' (${tolSudutDetikText}")
+                        SUDUT&nbsp;&nbsp;± ${esc(tolSudutDerajatText)} ° (${tolSudutMenitText}')
                     </td>
                 </tr>
                 <tr>
-                    <td>CONFIDENCE LEVEL</td><td>${raw(data.confidence) ? esc(data.confidence)+' %' : '///'}</td>
+                    <td>CONFIDENCE LEVEL</td><td>${raw(data.confidence_level) ? esc(data.confidence_level) : '///'}</td>
                     <td>KEPUTUSAN</td><td style="font-weight:bold;text-align:center;">${keputusan}</td>
                 </tr>
                 <tr>
@@ -3719,7 +3825,6 @@ td.qa-header-colon {
                 </thead>
                 <tbody>
                     ${bodyI || '<tr><td colspan="10">Tidak ada data pemeriksaan.</td></tr>'}
-                    <tr><td colspan="10" class="blank-i"></td></tr>
                 </tbody>
             </table>
 
@@ -3792,15 +3897,17 @@ td.qa-header-colon {
             group.rows.push(Object.assign({__index:index}, r));
         });
 
-        const bodyD = groupsD.map((group) => {
+        const firstUnitD = groupsD.length ? unitD(groupsD[0].unit) : '';
+        const bodyD = groupsD.map((group, groupIndex) => {
             const u = unitD(group.unit);
-            let html = `<tr class="group-head-d">
+            const showUnit = groupIndex > 0 && u !== unitD(groupsD[groupIndex - 1].unit);
+            let html = showUnit ? `<tr class="group-head-d">
                 <td>NO</td>
                 <td colspan="2">${u || '///'}</td>
                 <td>${u || '///'}</td>
                 <td>${u || '///'}</td>
                 <td>${u || '///'}</td>
-            </tr>`;
+            </tr>` : '';
 
             group.rows.forEach((r, i) => {
                 html += '<tr>';
@@ -3836,7 +3943,7 @@ td.qa-header-colon {
                 <colgroup><col class="no-col"><col class="mode-col"><col class="setting-col"><col class="std-col"><col class="hasil-col"><col class="koreksi-col"></colgroup>
                 <thead>
                     <tr><th rowspan="2">NO</th><th colspan="2">SETTING</th><th>STANDAR</th><th>HASIL</th><th>KOREKSI</th></tr>
-                    <tr class="unit-sub-d"><th colspan="2"></th><th></th><th></th><th></th></tr>
+                    <tr class="unit-sub-d"><th colspan="2">${firstUnitD}</th><th>${firstUnitD}</th><th>${firstUnitD}</th><th>${firstUnitD}</th></tr>
                 </thead>
                 <tbody>${bodyD || '<tr><td colspan="6">Tidak ada data pemeriksaan.</td></tr>'}</tbody>
             </table>
@@ -3893,6 +4000,12 @@ td.qa-header-colon {
             ? 'OK'
             : ((statusFinalC === 'NOT GOOD' || statusFinalC === 'NOT GOOD' || statusFinalC === 'NG') ? 'NG' : escC(data.keputusan || data.status_final));
 
+        const differenceC = value => {
+            const text = rawC(value).replace(',', '.');
+            if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return escC(value);
+            const number = Number(text);
+            return Number.isFinite(number) ? (Math.abs(number) < .05 ? 0 : number).toFixed(1) : escC(value);
+        };
         const bodyC = rowsC.map((r, i) => {
             const st = String(r.status || '').toUpperCase();
             const lulus = st === 'OK' || st === 'GOOD' || st === 'LULUS';
@@ -3901,7 +4014,7 @@ td.qa-header-colon {
                 <td>${escC(r.setting)}</td>
                 <td>${escC(r.actual)}</td>
                 <td>${escC(r.alat_std)}</td>
-                <td>${escC(r.selisih)}</td>
+                <td>${differenceC(r.selisih)}</td>
                 <td class="${lulus ? 'ok-c' : 'bad-c'}">${lulus ? 'Lulus' : 'Tidak Lulus'}</td>
             </tr>`;
         }).join('');
@@ -5355,12 +5468,12 @@ td.qa-header-colon {
                             const minRange = okRange ? (stdNum - tolAbs).toFixed(3) : '';
                             const maxRange = okRange ? (stdNum + tolAbs).toFixed(3) : '';
                             const stdText = Number.isFinite(stdNum) ? stdNum.toFixed(3).replace(/\.000$/, '') : htmlCell(row.standar || '-');
-                            const tolText = okRange ? tolAbs.toFixed(3) : htmlCell(row.toleransi || '');
+                            const tolText = htmlCell(row.toleransi == null ? '' : row.toleransi);
                             rowsDataHtml.push(`
                                 <tr style="height:25mm;">
                                     <td style="border-right:1px solid #000;border-bottom:1px solid #000;vertical-align:middle;">${htmlCell(row.bagian || '-')}</td>
                                     <td style="border-right:1px solid #000;border-bottom:1px solid #000;vertical-align:middle;padding:1mm 0;line-height:1.45;">
-                                        <div>${stdText}${tolText ? '&nbsp;&nbsp;&nbsp;&plusmn;'+tolText : ''}</div>
+                                        <div>${stdText}${tolText ? '&nbsp;&nbsp;&nbsp;'+tolText : ''}</div>
                                         <div style="margin-top:4mm;">${okRange ? minRange+' ~ '+maxRange : '-'}</div>
                                     </td>
                                     <td style="border-right:1px solid #000;border-bottom:1px solid #000;vertical-align:middle;">${htmlCell(fmtR3(row.depan) || '-')}</td>
@@ -5538,9 +5651,6 @@ td.qa-header-colon {
                                         <col style="width:20%;"><col style="width:20%;">
                                         <col style="width:20%;"><col style="width:20%;"><col style="width:20%;">
                                     </colgroup>
-                                    <tr style="height:7mm;">
-                                        <td colspan="5" style="border-bottom:1px solid #000;vertical-align:middle;">HASIL KALIBRASI</td>
-                                    </tr>
                                     <tr style="height:9mm;">
                                         <td rowspan="2" style="border-right:1px solid #000;border-bottom:1px solid #000;vertical-align:middle;">POSISI</td>
                                         <td rowspan="2" style="border-right:1px solid #000;border-bottom:1px solid #000;vertical-align:middle;">STANDAR</td>
@@ -5636,13 +5746,10 @@ td.qa-header-colon {
                                 <tr></tr>
                                 <tr>
                                     <td>TRACEABILITY</td><td>${val(data.traceability)}</td>
-                                    <td rowspan="2" style="vertical-align:middle;">KEPUTUSAN</td><td rowspan="2" class="text-center text-bold" style="font-size:16px;vertical-align:middle;">${val(data.status_final)}</td>
+                                    <td style="vertical-align:middle;">KEPUTUSAN</td><td class="text-center text-bold" style="font-size:16px;vertical-align:middle;">${val(data.status_final)}</td>
                                 </tr>
                                 <tr>
-                                    <td>CONFIDENCE LEVEL</td><td class="text-center ${crossCL}">${data.confidence_level ? data.confidence_level : ''}</td>
-                                </tr>
-                                <tr>
-                                    <td>SUHU RUANGAN</td><td class="text-center ${crossSuhu}">${data.suhu ? data.suhu : ''}</td>
+                                    <td>SUHU RUANGAN</td><td class="left ${crossSuhu}">${data.suhu ? data.suhu : ''}</td>
                                     <td>PERIKSA BERIKUTNYA</td><td class="text-center">${dbStr}</td>
                                 </tr>
                                 `;
@@ -5662,7 +5769,7 @@ td.qa-header-colon {
                                     <td>KEPUTUSAN</td><td class="text-center text-bold" style="font-size: 16px;">${val(data.status_final)}</td>
                                 </tr>
                                 <tr>
-                                    <td>SUHU RUANGAN</td><td class="text-center ${crossSuhu}">${data.suhu ? data.suhu : ''}</td>
+                                    <td>SUHU RUANGAN</td><td class="${data.format === 'R' ? 'left' : 'text-center'} ${crossSuhu}">${data.suhu ? data.suhu : ''}</td>
                                     <td>PERIKSA BERIKUTNYA</td><td class="text-center">${dbStr}</td>
                                 </tr>
                                 `;
@@ -5715,5 +5822,404 @@ td.qa-header-colon {
 
         </script>
 <?php endif; ?>
+<script>
+// Format A needs the same standard/tolerance columns from either print entry point.
+// Reuse the existing renderer without changing its file or the stored payload.
+if (window.qaExcelPrintData?.format === 'A' && !document.querySelector('#report .excel-report')) {
+    <?php readfile(__DIR__ . '/../../../js/qa_excel_report.js'); ?>
+}
+</script>
+<script id="qa-print-precision">
+(function () {
+    'use strict';
+    const data = window.qaExcelPrintData;
+    const root = document.getElementById('report');
+    if (!data || !root || data.format === 'AE') return;
+    // Geometry is transcribed from the grouped forms in Tipe_Format.xlsx.
+    // Only proportions/styles are reference data; readings and names remain live.
+    const profiles = /* QA_REFERENCE_PROFILES */ {"A":{"aspect":0.4933,"inset":0.04762,"sign":0.2381,"font":"Calibri","fontPt":11.0,"widthPt":1008,"gridAspect":0.28051,"code":"STIS-CMFG4-06/R1","info":[10.5263,21.0526,15.7895,52.6316]},"B":{"aspect":1.17188,"inset":0.07143,"sign":0.5,"font":"Times New Roman","fontPt":10.0,"widthPt":672,"gridAspect":0,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,25.0,25.0]},"C":{"aspect":1.25521,"inset":0.08333,"sign":0.41667,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0.42188,"code":"STIS-CMFG4-05/R4","info":[20.0,30.0,30.0,20.0]},"D":{"aspect":1.14844,"inset":0.07143,"sign":0.42857,"font":"Calibri","fontPt":11.0,"widthPt":672,"gridAspect":0.48996,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,33.3333,16.6667]},"E":{"aspect":1.17188,"inset":0.07143,"sign":0.42857,"font":"Calibri","fontPt":11.0,"widthPt":672,"gridAspect":0.48996,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,25.0,25.0]},"F":{"aspect":1.53516,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0.44271,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"G":{"aspect":1.21034,"inset":0.07692,"sign":0.46154,"font":"Calibri","fontPt":10.0,"widthPt":624,"gridAspect":0.41466,"code":"STIS-CMFG4-05/R4","info":[18.1818,36.3636,27.2727,18.1818]},"H":{"aspect":1.45908,"inset":0.04762,"sign":0.2381,"font":"Times New Roman","fontPt":11.0,"widthPt":1008,"gridAspect":1.26637,"code":"STIS-CMFG4-06 / R1","info":[10.5263,21.0526,15.7895,52.6316]},"I":{"aspect":0.99442,"inset":0.07143,"sign":0.21429,"font":"Calibri","fontPt":11.0,"widthPt":672,"gridAspect":0.64844,"code":"STIS-CMFG4-06/R1","info":[16.6667,16.6667,16.6667,50.0]},"J":{"aspect":0.95625,"inset":0.06667,"sign":0.53333,"font":"Times New Roman","fontPt":12.0,"widthPt":720,"gridAspect":0.43542,"code":"STIS-CMFG4-39/R3","info":[23.0769,30.7692,23.0769,23.0769]},"K":{"aspect":1.19531,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0.42188,"code":"STIS-CMFG4-05/R3","info":[20.0,30.0,30.0,20.0]},"L":{"aspect":1.3112,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"M":{"aspect":1.41707,"inset":0.07692,"sign":0.53846,"font":"Times New Roman","fontPt":11.0,"widthPt":624,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[18.1818,36.3636,27.2727,18.1818]},"N":{"aspect":1.3738,"inset":0.07692,"sign":0.46154,"font":"Calibri","fontPt":11.0,"widthPt":624,"gridAspect":0.59014,"code":"STIS-CMFG4-05/R4","info":[18.1818,36.3636,27.2727,18.1818]},"O":{"aspect":0.86673,"inset":0.05882,"sign":0.17647,"font":"Calibri","fontPt":11.0,"widthPt":816,"gridAspect":0.57721,"code":"STIS-CMFG4-06 / R1"},"P":{"aspect":0.93997,"inset":0.05263,"sign":0.31579,"font":"Times New Roman","fontPt":10.0,"widthPt":912,"gridAspect":0.66447,"code":"STIS-CMFG4-06 / R1","info":[11.7647,17.6471,17.6471,52.9412]},"Q":{"aspect":1.32812,"inset":0.05263,"sign":0.31579,"font":"Calibri","fontPt":11.0,"widthPt":912,"gridAspect":1.1176,"code":"STIS-CMFG4-06 / R1","info":[11.7647,11.7647,17.6471,58.8235]},"R":{"aspect":1.44141,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"T":{"aspect":0.64773,"inset":0.04545,"sign":0.31818,"font":"Calibri","fontPt":11.0,"widthPt":1056,"gridAspect":0.40483,"code":"STIS-CMFG4-06/R1","info":[10.0,25.0,15.0,50.0]},"U":{"aspect":1.32682,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0.52734,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"V":{"aspect":1.49479,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"W":{"aspect":1.1875,"inset":0.07692,"sign":0.46154,"font":"Calibri","fontPt":11.0,"widthPt":624,"gridAspect":0.43269,"code":"STIS-CMFG4-03/R4","info":[18.1818,36.3636,27.2727,18.1818]},"X":{"aspect":1.54688,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0.45964,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"Y":{"aspect":1.10268,"inset":0.07143,"sign":0.42857,"font":"Times New Roman","fontPt":11.0,"widthPt":672,"gridAspect":0.42522,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,25,25]},"S":{"aspect":1.36068,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-05 / R4","info":[20.0,30.0,30.0,20.0]},"Z":{"aspect":1.25911,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-05/R3","info":[20.0,30.0,30.0,20.0]},"AA":{"aspect":1.10938,"inset":0.07692,"sign":0.46154,"font":"Calibri","fontPt":11.0,"widthPt":624,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[18.1818,36.3636,27.2727,18.1818]},"AB":{"aspect":1.07924,"inset":0.07143,"sign":0.42857,"font":"Calibri","fontPt":10.0,"widthPt":672,"gridAspect":0,"code":"STIS-CMFG4-05/R4","info":[25.0,33.3333,25.0,16.6667]},"AC":{"aspect":1.16629,"inset":0.07143,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":672,"gridAspect":0.51004,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,25.0,25.0]},"AD":{"aspect":1.23047,"inset":0.08333,"sign":0.41667,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0.44141,"code":"STIS-CMFG4-05/R4","info":[20.0,30.0,30.0,20.0]}};
+    const format = String(data.format || '').toUpperCase();
+    const profile = profiles[format] || {aspect:1.4,inset:.02,sign:.58,font:'Times New Roman',fontPt:11,widthPt:672,gridAspect:0};
+    const landscape = ['A', 'T'].includes(format);
+    document.body.classList.toggle('print-landscape', landscape);
+    const style = document.createElement('style');
+    style.textContent = `
+        #report .qa-print-sheet{margin:2mm auto!important;background:white;color:black;box-sizing:border-box;page-break-after:always;break-after:page}
+        #report .qa-print-sheet:last-child{page-break-after:auto;break-after:auto}
+        #report .qa-print-frame{width:100%!important;max-width:none!important;margin:0!important;padding:0 0 4mm!important;border:.3mm solid black!important;display:block!important;box-shadow:none!important;box-sizing:border-box;position:relative;color:black;background:white;line-height:1.2;page-break-after:auto!important;break-after:auto!important}
+        #report .qa-print-frame table{border-collapse:collapse;table-layout:fixed;box-sizing:border-box}
+        #report .qa-print-frame td,#report .qa-print-frame th{line-height:1.2!important;font-family:inherit!important;font-size:inherit;white-space:normal!important;word-break:normal!important;overflow-wrap:break-word!important;vertical-align:middle}
+        #report .qa-print-frame > table:not(.qa-print-signature),
+        #report .qa-print-frame > .excel-top,#report .qa-print-frame > .excel-note,
+        #report .qa-print-frame > [class^="hasil-title"],#report .qa-print-frame > .section-m,
+        #report .qa-print-frame > [class^="ket-"],#report .qa-print-frame > [class^="page-"],
+        #report .qa-print-frame > [class^="top-"],#report .qa-print-frame > .excel-page-number,
+        #report .qa-print-frame > .sz-content,#report .qa-print-frame > .ab-content,
+        #report .qa-print-frame > .aa-content,#report .qa-print-frame > .x-content,
+        #report .qa-print-frame > .y-content,#report .qa-print-frame > .af-note{width:var(--qa-content-width)!important;margin-left:auto!important;margin-right:auto!important}
+        #report .qa-print-frame .sz-content,#report .qa-print-frame .ab-content,#report .qa-print-frame .aa-content{min-height:0!important}
+        #report .qa-print-frame .excel-grid{width:var(--qa-content-width)!important;margin-left:auto!important;margin-right:auto!important}
+        #report .qa-print-frame .qa-print-grid{line-height:1.2!important}
+        #report .qa-print-frame .qa-print-grid td,#report .qa-print-frame .qa-print-grid th{line-height:1.2!important;padding:.55mm .65mm!important}
+        #report .qa-print-frame .qa-print-grid tbody tr:not(.qa-print-filler){height:auto!important}
+        #report .qa-print-frame .qa-print-grid tbody td{min-height:0}
+        #report .qa-print-frame .qa-print-filler td{padding:0!important}
+        /* B: proportional Excel boxes, with three equal reading rows per point.
+           The source measurement grid is 528 pt wide; dimensions below use
+           that same ratio so fitting the paper keeps the boxes proportional. */
+        #report .report-b .air-b thead tr:first-child{height:calc(var(--qa-content-width) * .08238636)!important}
+        #report .report-b .air-b thead tr:last-child{height:calc(var(--qa-content-width) * .08806818)!important}
+        #report .report-b .air-b.qa-print-grid tbody.b-group tr{height:calc(var(--qa-content-width) * .07054924)!important}
+        #report .report-b .air-b.qa-print-grid .b-result{height:calc(var(--qa-content-width) * .07054924)!important}
+        #report .report-b .detail-b td{height:calc(var(--qa-content-width) * .02982955);padding:.3mm .7mm;line-height:1.1!important}
+        #report .report-b .detail-b .standard-row{height:calc(var(--qa-content-width) * .07386364)!important}
+        #report .report-b .detail-b .trace-row{height:calc(var(--qa-content-width) * .03409091)!important}
+        #report .report-b .detail-b .ket-box{height:calc(var(--qa-content-width) * .12642045)!important;vertical-align:top!important;text-align:left!important}
+        #report .report-b .sign-b th{height:calc(var(--qa-content-width) * .03835227)!important;padding:.4mm .3mm!important}
+        #report .report-b .sign-b .sign-space-b td{height:calc(var(--qa-content-width) * .12642045)!important}
+        #report .report-b .sign-b .roles-b td{height:calc(var(--qa-content-width) * .03125)!important;padding:.3mm!important}
+        #report .report-c .detail-c .ket-c{vertical-align:top!important;text-align:left!important}
+        #report .report-k .detail-k .ket-k{vertical-align:top!important;text-align:left!important}
+        #report .report-v .detail-v .ket-v{vertical-align:top!important;text-align:left!important}
+        #report .report-x .x-details .x-note{vertical-align:top!important;text-align:left!important}
+        #report .report-sz.sz-s .sz-details .sz-note{vertical-align:top!important;text-align:left!important}
+        #report .report-aa .aa-detail .aa-note{vertical-align:top!important;text-align:left!important}
+        #report .report-y .y-details tr:not(.y-standard-row) td:not(.y-note){height:calc(var(--qa-content-width) * .02836)!important}
+        #report .report-y .y-details .y-standard-row td{height:calc(var(--qa-content-width) * .07143)!important}
+        #report .report-y .y-details .y-note{vertical-align:top!important;text-align:left!important}
+        #report .report-y .y-info tr:nth-child(1),#report .report-y .y-info tr:nth-child(2){height:calc(var(--qa-content-width) * .02632)!important}
+        #report .report-y .y-info tr:nth-child(3){height:calc(var(--qa-content-width) * .06579)!important}
+        #report .report-y .y-info tr:nth-child(4){height:calc(var(--qa-content-width) * .03070)!important}
+        #report .report-y .y-info tr:nth-child(5){height:calc(var(--qa-content-width) * .04386)!important}
+        #report .qa-print-frame .qa-print-signature{table-layout:fixed!important;border-collapse:collapse;float:none!important;width:var(--qa-sign-width)!important;margin-top:0!important;margin-bottom:0!important;margin-left:auto!important}
+        #report .qa-print-frame .qa-print-signature td,#report .qa-print-frame .qa-print-signature th{text-align:center!important;padding:.6mm .3mm!important;word-break:normal!important;overflow-wrap:normal!important;white-space:normal!important}
+        #report .qa-print-frame .qa-print-date{text-align:left!important;padding-left:0!important;padding-right:0!important;text-indent:0!important;white-space:normal!important;line-height:1.3!important}
+        #report .qa-print-company{font-weight:bold;text-align:center;line-height:1.3;padding:0 0 1mm;margin:0}
+        #report .qa-print-document{width:100%;padding:1mm 0 0;margin:0;text-align:right;white-space:nowrap;font:7pt Arial,sans-serif;line-height:1.2}
+        #report .qa-print-frame .diagonal-strike::after,#report .qa-print-frame .diagonal-strike-td::after,#report .qa-print-frame .diag-w::after,#report .qa-print-frame .ab-reverse-diagonal::after{content:none!important;background:none!important;border:none!important;transform:none!important}
+        #report .qa-print-frame .qa-print-blank{position:relative;overflow:visible!important}
+        #report .qa-print-frame .qa-print-diagonal{position:absolute;left:0;top:0;width:100%;pointer-events:none;display:block;overflow:visible;z-index:1}
+        #report .qa-print-frame .qa-print-diagonal line{stroke:black;stroke-width:.65;vector-effect:non-scaling-stroke}
+        #report .qa-print-frame .head-t{width:calc(var(--qa-content-width) - var(--qa-sign-width) - 3mm)!important;margin:0 0 2mm var(--qa-inset)!important}
+        #report .qa-print-frame .top-o,#report .qa-print-frame .top-p,#report .qa-print-frame .top-q{grid-template-columns:minmax(0,1fr) var(--qa-sign-width)!important}
+        #report .qa-print-frame .excel-top{grid-template-columns:minmax(0,1fr) var(--qa-sign-width)!important}
+        #report .qa-print-frame .datebox-o,#report .qa-print-frame .datebox-p,#report .qa-print-frame .datebox-q,#report .qa-print-frame .datebox-t{width:var(--qa-sign-width)!important}
+        #report .qa-print-frame .header .approval,#report .qa-print-frame .header-h .sign-h,#report .qa-print-frame .header-i .sign-i{width:var(--qa-sign-width)!important;padding:0!important}
+        #report .qa-print-frame .title-h,#report .qa-print-frame .title-i,#report .qa-print-frame .title-o,#report .qa-print-frame .title-p,#report .qa-print-frame .title-q{left:0!important;max-width:100%!important}
+        #report .qa-print-frame .qa-print-signature .qa-print-date{text-align:left!important;padding-left:0!important;padding-right:0!important}
+        #report .qa-print-frame .top-t{min-height:30mm!important}
+        #report .qa-print-frame .header-title,#report .qa-print-frame .qa-electrical-title{text-align:center;font-weight:normal;font-size:16pt;letter-spacing:0;padding:5mm 0;margin:0}
+        #report .qa-print-frame .info-electrical,#report .qa-print-frame .result-electrical,#report .qa-print-frame .detail-electrical{border-collapse:collapse;table-layout:fixed}
+        #report .qa-print-frame .info-electrical td,#report .qa-print-frame .result-electrical td,#report .qa-print-frame .result-electrical th,#report .qa-print-frame .detail-electrical td,#report .qa-print-frame .sign-electrical td,#report .qa-print-frame .sign-electrical th{border:.2mm solid black;padding:.8mm .7mm}
+        #report .qa-print-frame .info-electrical td:nth-child(1){width:18%}#report .qa-print-frame .info-electrical td:nth-child(2){width:36%}
+        #report .qa-print-frame .info-electrical td:nth-child(3){width:27%}#report .qa-print-frame .info-electrical td:nth-child(4){width:19%;text-align:center}
+        #report .qa-print-frame .result-electrical{text-align:center}#report .qa-print-frame .result-electrical th{font-weight:normal;height:12mm}
+        #report .qa-print-frame .hasil-title-electrical{text-align:center;border:.2mm solid black;border-top:0;padding:1mm}
+        #report .qa-print-frame .qa-unit-row td{height:5mm}#report .qa-print-frame .qa-electrical-note{height:18mm;vertical-align:top!important}
+        #report .qa-print-frame .ac-results thead tr:first-child th{height:calc(var(--qa-content-width) * .088)!important}
+        #report .qa-print-frame .ac-results .ac-unit-row td{height:calc(var(--qa-content-width) * .044)!important;border-top:.25mm solid #000;border-bottom:.6mm double #000}
+        #report .qa-print-frame .ac-results .ac-measurement td{height:calc(var(--qa-content-width) * .031)!important;border-top:.2mm dotted #000;border-bottom:.2mm dotted #000}
+        #report .qa-print-frame .ac-results .ac-group-gap td{height:calc(var(--qa-content-width) * .041)!important;padding:0!important;border-top:.2mm solid #000;border-bottom:.2mm solid #000}
+        #report .qa-print-frame .sign-electrical{text-align:center}#report .qa-print-frame .qa-sign-space td{height:24mm!important;vertical-align:bottom!important}
+        @media print{body{padding:0!important;margin:0!important}#report{width:100%;margin:0;padding:0}.no-print{display:none!important}}
+    `;
+    document.head.append(style);
+    const blank = cell => !String(cell.textContent || '').replace(/\/\/\//g, '').trim() && !cell.querySelector('img,table');
+    const isSign = table => !table.querySelector('table') && /DI\s*BUAT/.test(table.textContent) && /PERIKSA/.test(table.textContent) && /SETUJUI|KETAHUI/.test(table.textContent);
+    const grids = frame => Array.from(frame.querySelectorAll('table')).filter(table => {
+        if (isSign(table)) return false;
+        return /(?:main-table|main-[hi]|air-b|result-|hasil-[jkluvw]|axis-m|angle-m|grid-[opqt]|sz-grid|[xy]-grid|[xy]-results|aa-results|ab-results|af-results)/.test(table.className)
+            || (table.parentElement.closest('.table-excel') && !table.querySelector('table'));
+    });
+    function alignSignatures(frame) {
+        const fb = frame.getBoundingClientRect();
+        frame.querySelectorAll('table').forEach(table => {
+            if (!isSign(table)) return;
+            table.classList.add('qa-print-signature');
+            const parentBox = table.parentElement.getBoundingClientRect();
+            const innerRight = fb.right - parseFloat(frame.dataset.qaInsetPx);
+            table.style.setProperty('margin-right', Math.max(0, parentBox.right - innerRight) + 'px', 'important');
+            const role = table.rows[table.rows.length - 1];
+            Array.from(role?.cells || []).forEach(c => {
+                if (c.textContent.trim() === 'PEMERIKSA') c.textContent = 'FOREMAN';
+                if (c.textContent.trim() === 'PENYETUJU') c.textContent = 'SUPERVISOR';
+            });
+            // Approval labels/names must fit inside their own column, never over a divider.
+            const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
+            table.querySelectorAll('td,th').forEach(cell=>{
+                if(cell.colSpan>1)return;
+                const css=getComputedStyle(cell), available=cell.getBoundingClientRect().width-4;
+                ctx.font=css.fontSize+' '+css.fontFamily;
+                const text=cell.innerText.trim().split('\n').reduce((a,b)=>ctx.measureText(a).width>ctx.measureText(b).width?a:b,'');
+                const measured=ctx.measureText(text).width;
+                if(measured>available && available>0)cell.style.setProperty('font-size',(parseFloat(css.fontSize)*available/measured)+'px','important');
+            });
+            const tb = table.getBoundingClientRect();
+            // A date can be a sibling, a header cell, or the preceding approval row.
+            const candidates = Array.from(frame.querySelectorAll('div,td')).filter(el =>
+                !el.querySelector('table') && /^(?:TANGERANG\s*,|TANGGAL\s*:)/i.test(el.textContent.trim()) &&
+                !Array.from(el.children).some(c => /^(?:TANGERANG\s*,|TANGGAL\s*:)/i.test(c.textContent.trim())));
+            let date = candidates.filter(el => {
+                const r = el.getBoundingClientRect();
+                return r.top <= tb.top + 1 && tb.top - r.bottom < 50;
+            }).sort((a,b) => b.getBoundingClientRect().top-a.getBoundingClientRect().top)[0];
+            if (date) {
+                date.classList.add('qa-print-date');
+                const r = date.getBoundingClientRect();
+                if (!date.matches('td')) {
+                    date.style.setProperty('width', tb.width+'px','important');
+                    date.style.setProperty('margin-left','0','important');
+                    date.style.setProperty('margin-right','0','important');
+                    date.style.setProperty('position','relative','important');
+                    date.style.setProperty('left','0','important');
+                    date.style.setProperty('left',(tb.left-date.getBoundingClientRect().left)+'px','important');
+                } else if (Math.abs(r.left-tb.left) > 1) {
+                    date.style.setProperty('text-indent',(tb.left-r.left)+'px','important');
+                }
+            }
+        });
+    }
+    function diagonals(frame) {
+        frame.querySelectorAll('.qa-print-diagonal').forEach(el => el.remove());
+        // Retire legacy gradients and SVGs, including ones attached to filled cells.
+        frame.querySelectorAll('.ab-reverse-diagonal').forEach(el => el.remove());
+        frame.querySelectorAll('td').forEach(cell => {
+            if (cell.className.match(/diagonal|diag-w/) || cell.querySelector(':scope > svg line')) {
+                cell.querySelectorAll(':scope > svg').forEach(el => el.remove());
+                cell.classList.remove('diagonal-strike','diagonal-strike-td','diagonal','diagonal-c','diag-w');
+            }
+            cell.classList.remove('qa-print-blank');
+        });
+        const draw = (cell, height) => {
+            if (!blank(cell)) return;
+            cell.classList.add('qa-print-blank');
+            const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+            svg.classList.add('qa-print-diagonal');
+            svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');
+            svg.style.height = height+'px';
+            const line = document.createElementNS(svg.namespaceURI,'line');
+            line.setAttribute('x1','0');line.setAttribute('y1','100');line.setAttribute('x2','100');line.setAttribute('y2','0');
+            svg.append(line);cell.append(svg);
+        };
+        // Excel uses diagonals for specific unused fields within an existing point,
+        // never for the unused rows after the user's last measurement point.
+        // E's T1/T2 pairs are symmetric: either channel may be left unused.
+        const resultColumns = {
+            A:[6,7,8,9,10,11,12,13], H:[6,7,8,9,10,11,12,13,15],
+            C:[5], E:[2,3,4,5], T:[9,10], V:[3]
+        };
+        const metadataLabels = {
+            B:['STANDAR TOLERANSI'],
+            C:['KELEMBABAN RUANGAN','SUHU RUANGAN'],
+            K:['KELEMBABAN RUANGAN','SUHU RUANGAN'],
+            W:['KELEMBABAN RUANGAN','SUHU RUANGAN'],
+            AD:['KELEMBABAN RUANGAN','SUHU RUANGAN']
+        };
+        const resultTables = grids(frame);
+        resultTables.forEach(table => {
+            const occupied = [], runs = new Map();
+            const flush = key => {const run=runs.get(key);if(run){draw(run.first,run.bottom-run.first.getBoundingClientRect().top);runs.delete(key);}};
+            Array.from(table.rows).forEach((row,ri) => {
+                occupied[ri] ||= [];
+                let ci=0;
+                const header = !!row.closest('thead') || row.classList.contains('qa-unit-row') || Array.from(row.cells).some(c=>c.tagName==='TH') || /^(?:NO|STANDAR|SETTING|DISPLAY|I\.|II\.|III\.)\b/.test(row.textContent.trim());
+                const spare = row.classList.contains('qa-print-filler') || Array.from(row.cells).every(blank);
+                Array.from(row.cells).forEach(cell => {
+                    while(occupied[ri][ci]) ci++;
+                    const start=ci,span=cell.colSpan;
+                    for(let y=ri;y<ri+cell.rowSpan;y++){occupied[y] ||= [];for(let x=start;x<start+span;x++)occupied[y][x]=true;}
+                    ci+=span;
+                    const key=start+':'+span;
+                    if (header || spare || !(resultColumns[format] || []).includes(start) || !blank(cell) || cell.querySelector('table')) {flush(key);return;}
+                    const r=cell.getBoundingClientRect(),run=runs.get(key);
+                    if(run && Math.abs(run.bottom-r.top)>2)flush(key);
+                    if(!runs.has(key))runs.set(key,{first:cell,bottom:r.bottom});else runs.get(key).bottom=r.bottom;
+                });
+            });
+            Array.from(runs.keys()).forEach(flush);
+        });
+        // Only metadata fields explicitly crossed in the workbook may be crossed.
+        frame.querySelectorAll('table').forEach(table => {
+            if (resultTables.includes(table) || isSign(table) || table.querySelector('table')) return;
+            Array.from(table.rows).forEach(row => Array.from(row.cells).forEach((cell,i) => {
+                if (!i || !blank(cell) || cell.colSpan>1 || cell.closest('.qa-print-signature')) return;
+                const previous=row.cells[i-1]?.textContent.trim().replace(/\s+/g,' ').toUpperCase();
+                if((metadataLabels[format] || []).includes(previous))draw(cell,cell.getBoundingClientRect().height);
+            }));
+        });
+    }
+    // Apply the user's metadata placeholders to every renderer, including history printing.
+    function finishEnvironment(frame) {
+        const marker = key => {
+            const value = String(data[key] ?? (key === 'kelembapan' ? data.kelembaban : '') ?? '').trim();
+            return value === '~' || value === '-' ? value : '';
+        };
+        const cross = element => {
+            element.replaceChildren();
+            element.classList.add('qa-print-env-cross');
+            element.style.setProperty('position','relative');
+            const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+            svg.classList.add('qa-env-diagonal');
+            svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');
+            svg.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+            const line=document.createElementNS(svg.namespaceURI,'line');
+            for(const [key,value] of Object.entries({x1:'0',y1:'100',x2:'100',y2:'0',stroke:'#000','stroke-width':'0.6','vector-effect':'non-scaling-stroke'}))line.setAttribute(key,value);
+            svg.append(line);element.append(svg);
+        };
+        frame.querySelectorAll('tr').forEach(row => Array.from(row.cells).forEach((label,index) => {
+            if(label.colSpan>1 || label.querySelector('table'))return;
+            const name=label.textContent.replace(/\s+/g,' ').trim().replace(/\s*:\s*$/,'').toUpperCase();
+            const value=row.cells[index+1];
+            if(!value || value.querySelector('table') || value.colSpan>1)return;
+            const combined=/SUHU\s*\/\s*(?:HUMIDITY|KELEMB)/.test(name);
+            const key=/^SUHU(?: RUANGAN)?$/.test(name)?'suhu':/^(?:KELEMBABAN|KELEMBAPAN)(?: RUANGAN)?$/.test(name)?'kelembapan':/^KETIDAKPASTIAN(?:\s*\(.*\))?$/.test(name)?'ketidakpastian':'';
+            if(!combined && !key)return;
+            if(combined){
+                if(!marker('suhu')&&!marker('kelembapan'))return;
+                if(marker('suhu')==='-'&&marker('kelembapan')==='-'){cross(value);return;}
+                const original=value.dataset.qaEnvOriginal ?? value.textContent;
+                value.dataset.qaEnvOriginal=original;
+                const colon=/^\s*:/.test(original),parts=original.replace(/^\s*:\s*/,'').split(/\s*\/\s*/);
+                value.replaceChildren();
+                if(colon)value.append(document.createTextNode(': '));
+                ['suhu','kelembapan'].forEach((part,i)=>{
+                    if(i)value.append(document.createTextNode(' / '));
+                    const span=document.createElement('span');span.className='qa-print-env-part';
+                    const special=marker(part);
+                    if(special==='-'){
+                        span.style.cssText='display:inline-block;vertical-align:middle;width:42%;height:1.2em';cross(span);
+                    }else span.textContent=special==='~'?'~':(parts[i]??String(data[part]??''));
+                    value.append(span);
+                });
+            }else if(marker(key)){
+                value.classList.remove('diagonal-strike','diagonal-strike-td','diagonal','diagonal-c','diag-w');
+                if(marker(key)==='-')cross(value);
+                else {value.replaceChildren(document.createTextNode('~'));value.classList.remove('qa-print-env-cross');}
+            }
+        }));
+    }
+    function finishFontWeights() {
+        const elements=Array.from(root.querySelectorAll('*'));
+        elements.forEach(element=>element.style.setProperty('font-weight','400','important'));
+        const bold=element=>{
+            element.style.setProperty('font-weight','700','important');
+            element.querySelectorAll('*').forEach(child=>child.style.setProperty('font-weight','700','important'));
+        };
+        elements.forEach(element=>{
+            const text=element.textContent.replace(/\s+/g,' ').trim();
+            if(/^LAPORAN (?:PEMERIKSAAN|KALIBRASI|VERIFIKASI)(?: GAUGE)?$/i.test(text))bold(element);
+        });
+        root.querySelectorAll('tr').forEach(row=>Array.from(row.cells).forEach((cell,index)=>{
+            if(cell.colSpan>1 || cell.querySelector('table'))return;
+            const label=cell.textContent.replace(/\s+/g,' ').trim().replace(/\s*:\s*$/,'').toUpperCase();
+            if(label==='SEKSI'||label==='KEPUTUSAN'){
+                bold(cell);
+                const value=row.cells[index+1];
+                if(value&&!value.querySelector('table'))bold(value);
+            }
+        }));
+    }
+    function finish() {
+        root.querySelectorAll('.qa-print-sheet').forEach(sheet => sheet.style.zoom = '1');
+        if (!root.querySelector('.qa-print-sheet')) {
+            Array.from(root.children).filter(el => el.tagName==='DIV').forEach(frame => {
+                const sheet=document.createElement('section');sheet.className='qa-print-sheet';
+                frame.before(sheet);sheet.append(frame);frame.classList.add('qa-print-frame');
+                const width=Math.min(landscape?293:206,(landscape?190:280)/profile.aspect);
+                sheet.style.width=width+'mm';
+                frame.style.setProperty('min-height',width*profile.aspect+'mm','important');
+                frame.style.setProperty('--qa-inset',width*profile.inset+'mm');
+                frame.style.setProperty('--qa-content-width',width*(1-2*profile.inset)+'mm');
+                frame.style.setProperty('--qa-sign-width',width*profile.sign+'mm');
+                frame.style.setProperty('font-family',profile.font+',serif','important');
+                frame.style.setProperty('font-size',(profile.fontPt*width/(profile.widthPt*25.4/72))+'pt','important');
+                frame.dataset.qaInsetPx=String(width*profile.inset*96/25.4);
+                const leaves=Array.from(frame.querySelectorAll('div')).filter(el=>!el.children.length);
+                const company=leaves.find(el=>/PT\.?\s*SURYA\s*TOTO/i.test(el.textContent));
+                if(company){company.className='qa-print-company';sheet.prepend(company);}
+                let doc=leaves.find(el=>/^STIS[-\s]/.test(el.textContent.trim()));
+                if(!doc)doc=document.createElement('div');
+                doc.textContent=(format==='AA' && !/stop\s*watch/i.test(String(data.nama_alat || data.nama_part || '')) ? doc.textContent : profile.code) || doc.textContent || 'STIS-CMFG4-03/R4';
+                doc.className='qa-print-document';doc.removeAttribute('style');sheet.append(doc);
+                // The generic legacy form placed the title/signatures inside the metadata table.
+                const legacy=frame.querySelector(':scope > .table-excel');
+                if(legacy){
+                    const title=legacy.querySelector('.header-title');
+                    if(title){const row=title.closest('tr');frame.insertBefore(title,legacy);row?.remove();}
+                    const sign=Array.from(legacy.querySelectorAll('table')).find(isSign);
+                    if(sign){const block=sign.parentElement;frame.append(block);block.style.cssText='width:var(--qa-sign-width);margin:2mm var(--qa-inset) 0 auto;float:none;text-align:center';}
+                    frame.querySelectorAll('.page-info').forEach(el=>el.remove());
+                    Array.from(legacy.rows).forEach(row=>{
+                        const cell=row.cells[0];
+                        if(cell && /^KETERANGAN\s*:/.test(cell.textContent.trim()))cell.style.setProperty('height','18mm','important');
+                    });
+                }
+                if(profile.info && !['A','H','I','O','P','Q','T'].includes(format)){
+                    const info=legacy || frame.querySelector('table[class*="info"]');
+                    if(info){
+                        info.querySelectorAll(':scope > colgroup').forEach(el=>el.remove());
+                        const group=document.createElement('colgroup');
+                        profile.info.forEach(w=>{const col=document.createElement('col');col.style.width=w+'%';group.append(col);});
+                        info.prepend(group);
+                        Array.from(info.rows[0]?.cells || []).forEach((c,i)=>c.style.setProperty('width',profile.info[i]+'%','important'));
+                    }
+                }
+                grids(frame).forEach(table=>table.classList.add('qa-print-grid'));
+                frame.querySelectorAll('th').forEach(cell=>{
+                    if(cell.textContent.replace(/\s/g,'')==='PUTUSAN')cell.textContent='KEPUTUSAN';
+                });
+            });
+        }
+        root.querySelectorAll('.qa-print-frame').forEach(frame => {
+            alignSignatures(frame);
+            // Keep the reference's unused measurement space, rather than stretching populated rows.
+            const list=grids(frame);
+            if(!['F','H','I'].includes(format) && list.length===1 && profile.gridAspect && !list[0].querySelector('.qa-print-filler')){
+                const table=list[0],slots={E:14,G:10}[format];
+                if(slots)Array.from(table.rows).filter(row=>!row.closest('thead') && Array.from(row.cells).every(blank)).forEach(row=>row.remove());
+                const target=parseFloat(frame.parentElement.style.width)*profile.gridAspect*96/25.4;
+                const extra=target-table.getBoundingClientRect().height;
+                if(extra>4){
+                    const count=Array.from(table.rows).reduce((n,r)=>Math.max(n,Array.from(r.cells).reduce((x,c)=>x+c.colSpan,0)),0);
+                    const body=table.tBodies[table.tBodies.length-1] || table.createTBody();
+                    const referenceRow=Array.from(body.rows).find(row=>Array.from(row.cells).some(cell=>!blank(cell)));
+                    const rowHeight=Math.max(14,Math.min(24,referenceRow?.getBoundingClientRect().height || 19));
+                    // E has 14 point slots (12 example points + 2 spare); G has 10.
+                    // The workbook's sample count does not become invented user data.
+                    const active=Array.from(body.rows).filter(row=>/^\d+$/.test(row.cells[0]?.textContent.trim())).length;
+                    const spare=Array.from(body.rows).filter(row=>Array.from(row.cells).every(blank)).length;
+                    const rows=slots ? Math.max(0,slots-active-spare) : Math.max(1,Math.ceil(extra/rowHeight));
+                    for(let r=0;r<rows;r++){
+                        const tr=document.createElement('tr');tr.className='qa-print-filler';
+                        for(let i=0;i<count;i++){const td=document.createElement('td');td.style.height=(extra/rows)+'px';tr.append(td);}
+                        body.append(tr);
+                    }
+                }
+            }
+            diagonals(frame);
+            finishEnvironment(frame);
+            // Long unbroken headings must shrink within their own cell, not wrap letter by letter.
+            const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+            grids(frame).forEach(table=>table.querySelectorAll('td,th').forEach(cell=>{
+                if(cell.querySelector('table') || cell.closest('.qa-print-signature'))return;
+                const css=getComputedStyle(cell),available=cell.getBoundingClientRect().width-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-2;
+                ctx.font=css.fontSize+' '+css.fontFamily;
+                const words=cell.innerText.trim().split(/\s+/);
+                const longest=Math.max(0,...words.map(w=>ctx.measureText(w).width));
+                if(available>0 && longest>available)cell.style.setProperty('font-size',(parseFloat(css.fontSize)*available/longest)+'px','important');
+            }));
+        });
+        finishFontWeights();
+        root.querySelectorAll('.qa-print-sheet').forEach(sheet => {
+            const max=(landscape?205:292)*96/25.4;
+            const scale=Math.min(1,max/sheet.getBoundingClientRect().height);
+            if(scale<1)sheet.style.zoom=String(scale);
+        });
+        window.qaPrintReady=true;
+    }
+    window.addEventListener('beforeprint',finish);
+    Promise.resolve(document.fonts?.ready).then(()=>requestAnimationFrame(finish));
+})();
+</script>
 </body>
 </html>

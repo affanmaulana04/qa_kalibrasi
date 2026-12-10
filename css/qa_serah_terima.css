@@ -130,3 +130,33 @@ body {
 
 
 
+
+.st-document-kind { font-size: 12px; color: #555; margin-top: 4px; }
+#available.st-list { max-height: none; overflow: visible; border: 0; }
+#available.st-unified-tools { max-height: 340px; overflow-y: auto; border: 1px solid #ccc; border-radius: 4px; }
+.st-due-terlewat { color: #925600; font-weight: 600; }
+.st-due-hari_ini { color: #2461a0; font-weight: 600; }
+.st-due-lainnya { color: #667789; }
+
+[hidden] { display: none !important; }
+.st-mode-cards { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin-bottom: 26px; }
+.st-mode-card { display: flex; gap: 16px; align-items: center; text-align: left; padding: 22px; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; color: #274565; cursor: pointer; }
+.st-mode-card > i { font-size: 27px; }
+.st-mode-card strong, .st-mode-card small { display: block; }
+.st-mode-card strong { font-size: 17px; margin-bottom: 7px; }
+.st-mode-card small { color: #667789; line-height: 1.5; }
+.st-mode-card.active { background: #edf5ff; border: 2px solid #2461a0; padding: 21px; }
+.st-mode-card:focus-visible { outline: 3px solid #8cbae8; outline-offset: 3px; }
+.st-flow { padding: 12px 16px; background: #f3f6fa; border-radius: 6px; color: #455c75; }
+.st-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0; }
+.st-tabs .active { background: #2461a0; color: #fff; border-color: #2461a0; }
+.st-registration-table td { vertical-align: middle !important; }
+.st-hold-badge { display: inline-block; padding: 4px 9px; border-radius: 12px; background: #fff0cf; color: #805100; white-space: nowrap; }
+.st-table-check { display: block; margin: 0; padding: 4px; cursor: pointer; }
+.st-registration-table .st-tool-name { font-size: 12px; }
+#selected-summary { font-size: 12px; margin-top: 4px; }
+#registration-pending { border-top: 1px solid #ddd; padding-top: 16px; margin-top: 10px; }
+#registration-pending summary { font-weight: 700; cursor: pointer; padding: 10px 0; }
+#registration-pending-host { margin-top: 12px; }
+.st-letter-preview li { margin: 8px 0; }
+@media(max-width:650px) { .st-mode-cards { grid-template-columns: 1fr; } .st-mode-card { padding: 16px; } .st-mode-card.active { padding: 15px; } }
