@@ -41,6 +41,7 @@ function qaEditableStandards($raw, $format, array $stored): array {
         'AB' => ['skala', 'standar', 'toleransi'],
         'AC' => ['setting', 'standar'],
         'AD' => ['setting', 'alat_std'],
+        'AG' => ['standar'],
         'AF' => ['standar']
     ];
     if (!isset($fields[$format])) {
@@ -70,7 +71,7 @@ function qaEditableStandards($raw, $format, array $stored): array {
     $normalizers = [
         'S' => 'qaFormatSStandards', 'Z' => 'qaFormatZStandards',
         'Y' => 'qaFormatYStandards', 'X' => 'qaFormatXStandards',
-        'AA' => 'qaFormatAAStandards', 'AB' => 'qaFormatABStandards', 'AF' => 'qaFormatAFStandards'
+        'AA' => 'qaFormatAAStandards', 'AB' => 'qaFormatABStandards', 'AG' => 'qaFormatAGStandards', 'AF' => 'qaFormatAFStandards'
     ];
     if (isset($normalizers[$format])) {
         $output = $normalizers[$format]($output);

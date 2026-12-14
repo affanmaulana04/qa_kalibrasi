@@ -73,27 +73,9 @@ function stPrintDates($signers) {
 }
 
 function stPrintNote($item, $stage) {
-    global $registration;
-    $note = trim((string)$item['keterangan']);
-
-    if ($item['status'] === 'DIBATALKAN') {
-        if (!$registration) {
-            return trim($note . ' · DIBATALKAN: ' . ($item['alasan_batal'] ?? ''));
-        }
-        return 'DIBATALKAN: ' . ($item['alasan_batal'] ?? '');
-    }
-
-    if ($registration && empty($item['selesai_at'])) return 'Belum diterima seksi';
-    if (!$registration && $stage === 'initial' && empty($item['diterima_at'])) {
-        return trim($note . ' · Belum diterima QA');
-    }
-
-    if ($stage === 'return' && empty($item['selesai_at'])) {
-        return trim($note . ' · Belum diterima seksi');
-    }
-
-    return $registration ? '' : $note;
+    return trim((string)($item['keterangan'] ?? ''));
 }
+
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -158,9 +140,6 @@ function stPrintNote($item, $stage) {
             );
 
             $lastStagePage = $pageIndex === count($stage['pages']) - 1;
-            $footerNote = $registration
-                ? trim((string)($items[0]['keterangan'] ?? ''))
-                : '';
             ?>
 
             <section
@@ -293,7 +272,10 @@ function stPrintNote($item, $stage) {
 
                 <div class="footer">
                     <div>
-                        Keterangan<?= $footerNote !== '' ? ': ' . stH($footerNote) : '' ?><br>
+                        <?php if (!empty($doc['alasan_luar_jadwal'])): ?>
+                            Proses di Luar Jadwal: <?= stH($doc['alasan_luar_jadwal']) ?><br>
+                        <?php endif; ?>
+                        Keterangan<br>
                         *) Coret yang tidak perlu.<br>
                         Halaman <?= $pageIndex + 1 ?>/<?= count($stage['pages']) ?>
                     </div>

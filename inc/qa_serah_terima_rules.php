@@ -1,4 +1,9 @@
 <?php
+function stDocumentNumberLabel($number) {
+    return preg_match('/^BATAL-[0-9]+$/D', (string)$number)
+        ? 'Dibatalkan (tanpa nomor)' : $number;
+}
+
 function stKind($value) {
     $kind = strtolower(trim((string)$value));
     if (!in_array($kind, ['kalibrasi', 'registrasi'], true)) {

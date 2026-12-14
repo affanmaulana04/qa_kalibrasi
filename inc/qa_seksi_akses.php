@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/qa_rbac.php';
+require_once __DIR__ . '/qa_section_identity.php';
 
 function qaSeksiAksesReady($db) {
     static $ready = null;
@@ -39,12 +40,15 @@ function qaSeksiAkses($db, $uid = null) {
     }
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
-    return $cache[$uid] = array_column($rows, 'nama_seksi');
+    return $cache[$uid] = array_values(array_unique(array_map(static function ($row) use ($db) {
+        return qaCanonicalSectionName($db, $row['nama_seksi']);
+    }, $rows)));
 }
 function qaSeksiBoleh($db, $seksi) {
     $allowed = qaSeksiAkses($db);
     if ($allowed === null)
         return true;
+    $seksi = qaCanonicalSectionName($db, $seksi);
     foreach ($allowed as $value)
         if (strcasecmp(trim($value), trim((string)$seksi)) === 0)
             return true;
@@ -67,6 +71,7 @@ function qaSeksiSql($db, $column, $uid = null) {
         return '1=1';
     if (!$allowed)
         return '1=0';
+    $allowed = qaSectionAccessAliases($db, $allowed);
     return 'UPPER(TRIM(' . $column . ')) IN (' . implode(',', array_map(function ($s) use ($db) {
         return "UPPER('" . mysqli_real_escape_string($db, trim($s)) . "')";
     }, $allowed)) . ')';

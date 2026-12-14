@@ -77,7 +77,7 @@ if ($qs)
             <div class="container-fluid">
                 <div class="navbar-header"><a class="navbar-brand" href="../../media.php"><img src="../../images/toto.png"></a></div>
                 <ul class="nav navbar-nav navbar-left">
-                    <li><a href="pemakai.php"><i class="fa fa-arrow-left"></i> Tabel Pemakai QA</a></li>
+                    <li><a href="../akses/roles.php#daftar-pemakai"><i class="fa fa-arrow-left"></i> Daftar Pemakai QA</a></li>
                 </ul>
                 <ul class="nav navbar-nav navbar-right">
                     <li><a><i class="fa fa-user"></i> <?php echo htmlspecialchars($nama_pemakai, ENT_QUOTES); ?></a></li>
@@ -113,7 +113,7 @@ if ($qs)
         <script>
             $(function() {
                 $('#batal').click(function() {
-                    location.href = 'pemakai.php';
+                    location.href = '../akses/roles.php#daftar-pemakai';
                 });
                 $('#simpan').click(function() {
                     var f = $('#formUser')[0];
@@ -129,7 +129,7 @@ if ($qs)
                                 type: BootstrapDialog.TYPE_SUCCESS,
                                 message: r.message,
                                 callback: function() {
-                                    location.href = 'pemakai.php';
+                                    location.href = '../akses/roles.php#daftar-pemakai';
                                 }
                             });
                         } else {

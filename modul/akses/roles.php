@@ -83,6 +83,9 @@ $ready = qaRbacReady($konek);
 if (empty($_SESSION['qa_role_csrf']))
     $_SESSION['qa_role_csrf'] = bin2hex(random_bytes(20));
 $csrf = $_SESSION['qa_role_csrf'];
+if (empty($_SESSION['qa_user_admin_csrf']))
+    $_SESSION['qa_user_admin_csrf'] = bin2hex(random_bytes(20));
+$userCsrf = $_SESSION['qa_user_admin_csrf'];
 $error = '';
 $notice = '';
 $catalog = qaRbacCatalog();
@@ -232,6 +235,8 @@ foreach ($catalog as $key => $cfg) {
         <link rel="icon" type="image/png" href="../../images/favicon-toto-qa.png?v=1">
         <link rel="stylesheet" href="../../css/bootstrap.min.css">
         <link rel="stylesheet" href="../../font-awesome-4.3.0/css/font-awesome.min.css">
+        <link rel="stylesheet" href="../../css/jquery.dataTables.css">
+        <link rel="stylesheet" href="../../css/bootstrap-dialog.css">
         <style>
             body {
                 background: #f4f6f9;
@@ -262,11 +267,58 @@ foreach ($catalog as $key => $cfg) {
             .muted {
                 color: #777
             }
+            #daftar-pemakai .panel-body {
+                padding: 12px;
+            }
+            #tblUser th, #tblUser td {
+                white-space: nowrap;
+                vertical-align: middle;
+            }
+            #tblUser .btn {
+                margin-right: 2px;
+            }
+            #tblUser_wrapper {
+                margin-top: 18px;
+            }
+            #daftar-pemakai .dataTables_length,
+            #daftar-pemakai .dataTables_filter {
+                display: flex;
+                align-items: center;
+                min-height: 32px;
+                font-size: 12px;
+                margin-top: 0;
+                margin-bottom: 16px;
+            }
+            #daftar-pemakai .dataTables_length label,
+            #daftar-pemakai .dataTables_filter label {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                min-height: 32px;
+                margin: 0;
+                font-weight: normal;
+            }
+            #daftar-pemakai .dataTables_length select,
+            #daftar-pemakai .dataTables_filter input {
+                height: 30px;
+                margin: 0;
+                padding: 4px 8px;
+                border: 1px solid #ccc;
+                border-radius: 4px;
+            }
+            #daftar-pemakai .dataTables_info,
+            #daftar-pemakai .dataTables_paginate {
+                font-size: 12px;
+                margin-bottom: 8px;
+            }
+            #daftar-pemakai .dataTables_filter input {
+                width: 130px;
+            }
         </style>
     </head>
     <body>
         <div class="container-fluid" style="max-width:1250px">
-            <div class="header"><a class="btn btn-default" href="../../media.php"><i class="fa fa-arrow-left"></i> Menu Utama</a> <a class="btn btn-default" href="../tabel/pemakai.php">Kelola User</a></div>
+            <div class="header"><a class="btn btn-default" href="../../media.php"><i class="fa fa-arrow-left"></i> Menu Utama</a></div>
             <h2 style="color:#1e3f66">Custom Role &amp; Hak Akses</h2>
 <?php if (!$ready): ?><div class="alert alert-danger"><b>Tabel hak akses belum terpasang.</b> Import <code>database/migrations/20261020_qa_custom_roles.sql</code> lewat phpMyAdmin sebelum membuat role.</div><?php endif; ?>
 <?php if ($notice): ?><div class="alert alert-success"><?= rh($notice)?></div><?php endif; ?>
@@ -300,6 +352,17 @@ foreach ($catalog as $key => $cfg) {
 </tbody>
                                 </table>
                             </div>
+                        </div>
+                    </div>
+                    <div class="panel panel-default" id="daftar-pemakai">
+                        <div class="panel-heading"><b>Daftar Pemakai QA</b></div>
+                        <div class="panel-body">
+                            <a class="btn btn-success btn-sm" href="../tabel/pemakai_tambah.php"><i class="fa fa-plus"></i> Tambah User</a>
+                            <div id="tblUserError" class="alert alert-danger" style="display:none;margin-top:12px">Daftar user gagal dimuat. Coba muat ulang halaman.</div>
+                            <table id="tblUser" class="table table-bordered table-striped table-condensed" style="width:100%;margin-top:12px">
+                                <thead><tr><th>ID</th><th>Nama</th><th>Role</th><th>Seksi</th><th>Aksi</th></tr></thead>
+                                <tbody></tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
@@ -336,7 +399,63 @@ foreach ($catalog as $key => $cfg) {
                 </div>
             </div>
         </div>
+        <script src="../../js/jquery.js"></script>
+        <script src="../../js/bootstrap.min.js"></script>
+        <script src="../../js/jquery.dataTables.js"></script>
+        <script src="../../js/bootstrap-dialog.js"></script>
         <script>
+            $(function () {
+                $.fn.dataTable.ext.errMode = 'none';
+                $('#tblUser').DataTable({
+                    processing: true,
+                    serverSide: true,
+                    ajax: {url: '../tabel/pemakai_data.php', type: 'POST', data: {view: 'compact'}},
+                    scrollX: true,
+                    pageLength: 5,
+                    lengthMenu: [[5, 10, 25], [5, 10, 25]],
+                    order: [[0, 'asc']],
+                    columnDefs: [{targets: 4, orderable: false, searchable: false}],
+                    language: {
+                        processing: 'Memuat data user...',
+                        search: 'Cari:',
+                        lengthMenu: 'Tampilkan _MENU_',
+                        zeroRecords: 'User tidak ditemukan',
+                        info: '_START_–_END_ dari _TOTAL_ user',
+                        infoEmpty: 'Tidak ada user',
+                        paginate: {previous: '‹', next: '›'}
+                    }
+                });
+                $('#tblUser').on('error.dt', function () { $('#tblUserError').show(); });
+                $('#tblUser').on('xhr.dt', function (e, settings, json) {
+                    if (json && !json.error) $('#tblUserError').hide();
+                });
+                $('#tblUser').on('click', '.btn-hapus', function () {
+                    var uid = $(this).attr('data-uid');
+                    var safeUid = $('<div>').text(uid).html();
+                    BootstrapDialog.confirm({
+                        title: 'Hapus User',
+                        type: BootstrapDialog.TYPE_DANGER,
+                        message: 'Hapus user <b>' + safeUid + '</b>?',
+                        btnCancelLabel: 'Batal',
+                        btnOKLabel: 'Hapus',
+                        callback: function (ok) {
+                            if (!ok) return;
+                            $.post('../tabel/pemakai_hapus.php', {uid: uid, qa_user_csrf: <?= json_encode($userCsrf) ?>})
+                                .done(function (result) {
+                                    var success = result.indexOf('berhasil') >= 0;
+                                    BootstrapDialog.alert({
+                                        title: 'Hasil', message: result,
+                                        type: success ? BootstrapDialog.TYPE_SUCCESS : BootstrapDialog.TYPE_DANGER,
+                                        callback: function () { if (success) window.location.reload(); }
+                                    });
+                                })
+                                .fail(function (xhr) {
+                                    BootstrapDialog.alert(xhr.responseText || 'Gagal menghapus user.');
+                                });
+                        }
+                    });
+                });
+            });
             (function () {
                 var all = document.getElementById('st-sections-all');
                 if (!all) {

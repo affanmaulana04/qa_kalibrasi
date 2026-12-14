@@ -17,10 +17,12 @@ $action = isset($_GET['action']) ? $_GET['action'] : '';
 
 require_once __DIR__ . '/../../../inc/qa_rbac.php';
 require_once __DIR__ . '/../../../inc/qa_editable_standards.php';
+require_once __DIR__ . '/../../../inc/qa_registration_flow.php';
 require_once __DIR__ . '/../../../inc/qa_seksi_akses.php';
 require_once __DIR__ . '/../../../inc/qa_jadwal.php';
 require_once __DIR__ . '/../../../inc/qa_format_aa.php';
 require_once __DIR__ . '/../../../inc/qa_format_ab.php';
+require_once __DIR__ . '/../../../inc/qa_format_ag.php';
 require_once __DIR__ . '/../../../inc/qa_format_af.php';
 // Authorization is checked on EACH HTTP/AJAX request, using the current DB role.
 $qaActionPermissions = [
@@ -806,7 +808,7 @@ function qaFinalizeApprovedResult($konek, $pengecekan_id) {
             throw new Exception('Jadwal tidak valid.');
         $jadwalEsc = esc($konek, $jadwal);
         $partId = (int)$part['id'];
-        if (!mysqli_query($konek, "UPDATE qa_part SET status='aktif',jadwal_kalibrasi='$jadwalEsc',alat_registry_id='$registryId' WHERE id='$partId' LIMIT 1"))
+        if (!mysqli_query($konek, "UPDATE qa_part SET status=IF(status_penyerahan='DITERIMA_SEKSI','aktif','nonaktif'),jadwal_kalibrasi='$jadwalEsc',alat_registry_id='$registryId' WHERE id='$partId' LIMIT 1"))
             throw new Exception('Gagal memperbarui jadwal alat: ' . mysqli_error($konek));
         if (!mysqli_query($konek, "UPDATE qa_pengecekan SET periode_berikutnya='$jadwalEsc',alat_registry_id='$registryId',no_part='" . esc($konek, $no_part) . "',alat_id='$partId' WHERE id='" . (int)$pengecekan_id . "' LIMIT 1"))
             throw new Exception('Gagal memperbarui histori final OK: ' . mysqli_error($konek));
@@ -1040,9 +1042,14 @@ if ($action == 'cek_alat') {
             echo json_encode(['found' => false, 'error_msg' => 'Nomor alat wajib diisi.']);
             exit;
         }
-        $holdResult = mysqli_query($konek, "SELECT status_penyerahan FROM qa_part WHERE UPPER(TRIM(no_part))='$no_part' AND status_penyerahan <> 'DITERIMA_SEKSI' LIMIT 1");
-        if ($holdResult && ($hold = mysqli_fetch_assoc($holdResult))) {
-            echo json_encode(['found' => false, 'is_hold' => true, 'status_penyerahan' => $hold['status_penyerahan'], 'message' => 'Alat sudah terdaftar dan masih berada di QA. Selesaikan Penyerahan Alat Registrasi sebelum kalibrasi.']);
+        $holdResult = mysqli_query($konek, "SELECT no_part,status_penyerahan FROM qa_part WHERE UPPER(TRIM(no_part))='$no_part' AND status_penyerahan <> 'DITERIMA_SEKSI' LIMIT 1");
+        $firstCalibrationState = null;
+        $hold = $holdResult ? mysqli_fetch_assoc($holdResult) : null;
+        if ($hold && $hold['status_penyerahan'] === 'HOLD_QA') {
+            $firstCalibrationState = qaFirstCalibrationState($konek, $hold['no_part']);
+        }
+        if ($hold && $hold['status_penyerahan'] !== 'HOLD_QA') {
+            echo json_encode(['found' => false, 'is_hold' => true, 'status_penyerahan' => $hold['status_penyerahan'], 'message' => 'Surat penyerahan registrasi sudah dibuat. Menunggu konfirmasi penerimaan oleh Seksi.']);
             exit;
         }
         // FINAL FLOW NON-OK V3 - fail-safe utama: keputusan final approved mengalahkan registry/master legacy.
@@ -1092,6 +1099,7 @@ if ($action == 'cek_alat') {
                 $q = mysqli_query($konek, "SELECT * FROM qa_part WHERE alat_registry_id='$rid' OR UPPER(TRIM(no_part))='$no_part' LIMIT 1");
                 $alat = $q?mysqli_fetch_assoc($q):null;
                 if ($alat && $st === 'AKTIF') {
+                    $alat['registration_first_state'] = $firstCalibrationState;
                     $alat['registry_id'] = $rid;
                     $alat['registry_status'] = 'AKTIF';
                     $alat['hasil_terakhir'] = $reg['hasil_terakhir'];
@@ -1126,6 +1134,7 @@ if ($action == 'cek_alat') {
         $q = mysqli_query($konek, "SELECT * FROM qa_part WHERE UPPER(TRIM(no_part))='$no_part' LIMIT 1");
         if ($q && mysqli_num_rows($q) > 0) {
             $alat = mysqli_fetch_assoc($q);
+            $alat['registration_first_state'] = $firstCalibrationState;
             $alat['standar_migrasi_belum_diisi'] = qaStandarMigrasiBelumDiisi($konek, $no_part);
             echo json_encode(['found' => true, 'data' => $alat, 'history' => qaRegistryHistory($konek, (int)($alat['alat_registry_id'] ?? 0), $no_part, 5)], JSON_UNESCAPED_UNICODE);
             exit;
@@ -1323,7 +1332,7 @@ elseif ($action == 'restore_alat') {
         $no = normalisasi_no_part($konek, $_POST['no_part'] ?? '');
         $format = strtoupper(trim((string)($_POST['format_laporan'] ?? '')));
         $raw = (string)($_POST['titik_standar_json'] ?? '');
-        if ($no === '' || !preg_match('/^(?:[A-Z]|AA|AB|AC|AD|AF)$/', $format))
+        if ($no === '' || !preg_match('/^(?:[A-Z]|AA|AB|AC|AD|AF|AG)$/', $format))
             throw new Exception('No alat atau format tidak valid.');
         if (strlen($raw) > 200000)
             throw new Exception('Titik standar melebihi batas 200 KB.');
@@ -1366,6 +1375,8 @@ elseif ($action == 'restore_alat') {
             $points = qaFormatAAStandards($points);
         elseif ($format === 'AB')
             $points = qaFormatABStandards($points);
+        elseif ($format === 'AG')
+            $points = qaFormatAGStandards($points);
         elseif ($format === 'AF')
             $points = qaFormatAFStandards($points);
         elseif ($format === 'AC' || $format === 'AD')
@@ -1376,7 +1387,7 @@ elseif ($action == 'restore_alat') {
         if ($json === false)
             throw new Exception('Titik standar gagal diproses.');
         $v = mysqli_real_escape_string($konek, $no);
-        $q = mysqli_query($konek, "SELECT p.id,p.titik_standar_json,p.format_laporan,p.toleransi_global,r.status_alat
+        $q = mysqli_query($konek, "SELECT p.id,p.no_part,p.posisi_alat,p.status_penyerahan,p.titik_standar_json,p.format_laporan,p.toleransi_global,r.status_alat
           FROM qa_part p JOIN qa_alat_registry r ON r.id=p.alat_registry_id
           WHERE UPPER(TRIM(p.no_part))='$v' LIMIT 1");
         $m = $q?mysqli_fetch_assoc($q):null;
@@ -1442,8 +1453,11 @@ elseif ($action == 'restore_alat') {
 
         $no_part = normalisasi_no_part($konek, $no_part_raw);
         $nama_part = mysqli_real_escape_string($konek, trim($_POST['nama_part']));
-        qaSeksiRequire($konek, $_POST['seksi'] ?? '', true);
-        $seksi = mysqli_real_escape_string($konek, trim($_POST['seksi']));
+        $sectionIdentity = qaResolveSection($konek, $_POST['seksi'] ?? '');
+        if (!$sectionIdentity) { echo json_encode(['status'=>'error','message'=>'Pilih seksi yang terdaftar.']); exit; }
+        qaSeksiRequire($konek, $sectionIdentity['nama_seksi'], true);
+        $seksi = mysqli_real_escape_string($konek, $sectionIdentity['nama_seksi']);
+        $seksiMasterId = (int)$sectionIdentity['id'];
 
         // [FIX BUG] validasi periode harus integer positif, sebelumnya (int)$_POST['periode']
         // yang kosong/invalid akan menjadi 0 dan membuat jadwal_kalibrasi = hari ini juga.
@@ -1486,7 +1500,7 @@ elseif ($action == 'restore_alat') {
 
         // Registrasi mendukung Format A sampai Y
         $format_laporan = strtoupper(trim((string)$format_laporan));
-        $format_valid = array_merge(str_split('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), ['AA', 'AB', 'AC', 'AD', 'AE', 'AF']);
+        $format_valid = array_merge(str_split('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), ['AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AG']);
         if (!in_array($format_laporan, $format_valid)) {
             echo json_encode(['status' => 'error', 'message' => 'Format laporan tidak valid.']);
             exit;
@@ -1549,6 +1563,14 @@ elseif ($action == 'restore_alat') {
                 exit;
             }
             $titik_standar_raw = json_encode($mastersAB, JSON_UNESCAPED_UNICODE);
+            $titik_standar_json = mysqli_real_escape_string($konek, $titik_standar_raw);
+        }
+        if ($format_laporan === 'AG') {
+            $mastersAG = qaFormatAGStandards(json_decode($titik_standar_raw, true));
+            if ($mastersAG === null || qaFormatAGTolerance($_POST['toleransi_global'] ?? '') === null) {
+                echo json_encode(['status' => 'error', 'message' => 'Lengkapi standar Inject Time, Cooling Time dan standar toleransi Format AG.']); exit;
+            }
+            $titik_standar_raw = json_encode($mastersAG);
             $titik_standar_json = mysqli_real_escape_string($konek, $titik_standar_raw);
         }
         if ($format_laporan === 'AF') {
@@ -1615,9 +1637,9 @@ elseif ($action == 'restore_alat') {
             if ($registryId <= 0)
                 throw new Exception('Registry nomor alat tidak terbentuk.');
             $sql = "INSERT INTO qa_part
-                    (alat_registry_id,no_part,no_laporan,jenis_laporan,nama_part,seksi_pemilik,periode_kalibrasi,jadwal_kalibrasi,status,created_at,ukuran,resolusi,lokasi,type,kls,foto_alat,spesifikasi,toleransi_global,satuan,metode_uji,standar_uji,traceability,format_laporan,titik_standar_json,no_fa,merk,buatan,fungsi,kalibrator,status_penyerahan)
+                    (alat_registry_id,no_part,no_laporan,jenis_laporan,nama_part,seksi_pemilik,periode_kalibrasi,jadwal_kalibrasi,status,created_at,ukuran,resolusi,lokasi,type,kls,foto_alat,spesifikasi,toleransi_global,satuan,metode_uji,standar_uji,traceability,format_laporan,titik_standar_json,no_fa,merk,buatan,fungsi,kalibrator,status_penyerahan,posisi_alat,seksi_master_id)
                     VALUES
-                    ('$registryId','$no_part','$no_laporan','$jenis_laporan','$nama_part','$seksi','$periode','$jadwal_kalibrasi','nonaktif','$created_at','$ukuran','$resolusi','$lokasi','$type','$kls','$nama_file_foto','$spesifikasi','$toleransi_global','$satuan','$metode_uji','$standar_uji','$traceability','$format_laporan','$titik_standar_json','$no_fa','$merk','$buatan','$fungsi','$kalibrator','HOLD_QA')";
+                    ('$registryId','$no_part','$no_laporan','$jenis_laporan','$nama_part','$seksi','$periode','$jadwal_kalibrasi','nonaktif','$created_at','$ukuran','$resolusi','$lokasi','$type','$kls','$nama_file_foto','$spesifikasi','$toleransi_global','$satuan','$metode_uji','$standar_uji','$traceability','$format_laporan','$titik_standar_json','$no_fa','$merk','$buatan','$fungsi','$kalibrator','HOLD_QA','QA','$seksiMasterId')";
             if (!mysqli_query($konek, $sql))
                 throw new Exception(mysqli_error($konek));
             $alat_id = (int)mysqli_insert_id($konek);
@@ -1672,14 +1694,14 @@ elseif ($action == 'restore_alat') {
                 'titik_standar_json' => $titik_standar_raw, 'audit' => []
             ];
             // Format S/Z: satuan tersimpan di qa_part, sertakan juga di payload cetak langsung setelah registrasi.
-            if (in_array($formatUpper, ['S', 'Z', 'AA', 'AB', 'AC', 'AD', 'AF'], true)) {
+            if (in_array($formatUpper, ['S', 'Z', 'AA', 'AB', 'AC', 'AD', 'AF', 'AG'], true)) {
                 $registrationPrint['satuan'] = trim((string)($_POST['satuan'] ?? ''));
                 // Standar Toleransi pada footer S/Z harus ikut pada cetak registrasi.
                 $registrationPrint['toleransi_global'] = trim((string)($_POST['toleransi_global'] ?? ''));
                 $registrationPrint['toleransi'] = $registrationPrint['toleransi_global'];
             }
             mysqli_commit($konek);
-            echo json_encode(['status' => 'success', 'registration_hold' => true, 'message' => 'Alat berhasil didaftarkan dan masih Hold di QA. Lanjutkan Penyerahan Alat Registrasi; alat aktif setelah diterima Seksi.', 'jadwal_selanjutnya' => $jadwal_kalibrasi, 'registry_id' => $registryId, 'no_laporan' => $no_laporan_raw, 'jenis_laporan' => $jenis_laporan, 'no_pengecekan' => $nomor_pengecekan, 'print_data' => $registrationPrint]);
+            echo json_encode(['status' => 'success', 'registration_hold' => true, 'message' => 'Alat berhasil didaftarkan. Lanjutkan input hasil kalibrasi pertama. Setelah hasil disetujui, buat Penyerahan Alat Registrasi ke Seksi; alat aktif setelah diterima Seksi.', 'jadwal_selanjutnya' => $jadwal_kalibrasi, 'registry_id' => $registryId, 'no_laporan' => $no_laporan_raw, 'jenis_laporan' => $jenis_laporan, 'no_pengecekan' => $nomor_pengecekan, 'print_data' => $registrationPrint]);
         } catch (Exception $ex) {
             mysqli_rollback($konek);
             echo json_encode(['status' => 'error', 'message' => 'Gagal menyimpan: ' . $ex->getMessage()]);
@@ -1744,13 +1766,13 @@ elseif ($action == 'simpan_qa') {
         $hasil_raw = ($visualRusak || $externalCertificate) ? '[]' : (isset($_POST['hasil_json']) ? $_POST['hasil_json'] : '[]');
 
         // Update hasil mendukung Format A sampai Y
-        if (!in_array($format_laporan, array_merge(str_split('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), ['AA', 'AB', 'AC', 'AD', 'AE', 'AF']), true)) {
+        if (!in_array($format_laporan, array_merge(str_split('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), ['AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AG']), true)) {
             echo json_encode(['status' => 'error', 'message' => 'Format laporan tidak valid.']);
             exit;
         }
 
         $aeHeader = [];
-        $tgl_pengecekan = date('Y-m-d');
+        $tgl_pengecekan = qaTanggalKalibrasiAktual($_POST['tanggal_kalibrasi'] ?? '', date('Y-m-d'));
         if ($format_laporan === 'AE') {
             if (!$externalCertificate || $visualRusak) {
                 echo json_encode(['status' => 'error', 'message' => 'Format AE khusus pelaksanaan External dengan sertifikat PDF.']);
@@ -1791,8 +1813,17 @@ elseif ($action == 'simpan_qa') {
             echo json_encode(['status' => 'error', 'message' => 'Alat tidak ditemukan atau sudah tidak aktif.']);
             exit;
         }
-        if (($d_part['status_penyerahan'] ?? 'DITERIMA_SEKSI') !== 'DITERIMA_SEKSI') {
-            echo json_encode(['status' => 'error', 'message' => 'Alat masih Hold di QA / menunggu penerimaan Seksi. Selesaikan penyerahan registrasi sebelum kalibrasi.']);
+        $handoverState = $d_part['status_penyerahan'] ?? 'DITERIMA_SEKSI';
+        if ($handoverState === 'HOLD_QA') {
+            $firstState = qaFirstCalibrationState($konek, $d_part['no_part']);
+            if (in_array($firstState, ['menunggu_validasi','siap_diserahkan','tidak_lulus'], true)) {
+                echo json_encode(['status' => 'error', 'message' => $firstState === 'menunggu_validasi'
+                    ? 'Hasil kalibrasi pertama sedang menunggu validasi Pemeriksa/Penyetuju.'
+                    : ($firstState === 'siap_diserahkan' ? 'Kalibrasi pertama sudah disetujui. Lanjutkan Penyerahan Alat Registrasi ke Seksi.' : 'Hasil kalibrasi pertama tidak lulus dan tidak dapat diserahkan sebagai alat aktif.')]);
+                exit;
+            }
+        } elseif ($handoverState !== 'DITERIMA_SEKSI') {
+            echo json_encode(['status' => 'error', 'message' => 'Alat menunggu penerimaan Seksi. Selesaikan penerimaan penyerahan registrasi dahulu.']);
             exit;
         }
         if (strtoupper((string)($d_part['format_laporan'] ?? '')) === 'AE' && $format_laporan !== 'AE') {
@@ -1854,6 +1885,18 @@ elseif ($action == 'simpan_qa') {
             if (!$withinH && $status_qa === 'OK') $status_qa = 'NOT GOOD';
         }
         if (!$visualRusak && !$externalCertificate) {
+        if ($format_laporan === 'AG') {
+            if (strtoupper(trim((string)($d_part['format_laporan'] ?? ''))) !== 'AG') {
+                echo json_encode(['status' => 'error', 'message' => 'Format tidak sesuai master alat.']); exit;
+            }
+            $mastersAG = qaFormatAGStandards(json_decode((string)$d_part['titik_standar_json'], true));
+            $actualAG = $mastersAG !== null ? qaFormatAGActual($hasil_raw, $mastersAG, $_POST['toleransi_global'] ?? $d_part['toleransi_global']) : null;
+            if ($actualAG === null) {
+                echo json_encode(['status' => 'error', 'message' => 'Lengkapi seluruh hasil timer dan standar toleransi dengan angka valid.']); exit;
+            }
+            $hasil_raw = json_encode($actualAG);
+            if (!$manualNonactive) $status_qa = in_array('NOT GOOD', array_column($actualAG, 'status'), true) ? 'NOT GOOD' : 'OK';
+        }
         if ($format_laporan === 'AF') {
             if (strtoupper(trim((string)($d_part['format_laporan'] ?? ''))) !== 'AF') {
                 echo json_encode(['status' => 'error', 'message' => 'Format tidak sesuai dengan master alat.']);
@@ -2741,12 +2784,14 @@ elseif ($action == 'simpan_master_seksi') {
             echo json_encode(['status' => 'error', 'message' => 'Nama seksi wajib diisi.']);
             exit;
         }
-        $cek = mysqli_query($konek, "SELECT * FROM qa_seksi_master WHERE nama_seksi = '$nama_seksi'");
-        if ($cek && mysqli_num_rows($cek) > 0) {
-            echo json_encode(['status' => 'error', 'message' => 'Seksi ini sudah ada di Database!']);
+        $existingSection = qaResolveSection($konek, $_POST['nama_seksi'] ?? '');
+        if ($existingSection) {
+            echo json_encode(['status'=>'success','id'=>$existingSection['id'],'nama_seksi'=>$existingSection['nama_seksi']]);
         } else {
             if (mysqli_query($konek, "INSERT INTO qa_seksi_master (nama_seksi) VALUES ('$nama_seksi')")) {
-                echo json_encode(['status' => 'success']);
+                $newSectionId = mysqli_insert_id($konek);
+                qaSectionIdentityRows($konek, true);
+                echo json_encode(['status'=>'success','id'=>$newSectionId,'nama_seksi'=>trim((string)$_POST['nama_seksi'])]);
             } else {
                 echo json_encode(['status' => 'error', 'message' => 'Gagal Insert: ' . mysqli_error($konek)]);
             }

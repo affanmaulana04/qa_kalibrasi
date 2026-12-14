@@ -265,8 +265,7 @@ $can_reports = $can_bbrau || $can_monthly || $can_daily || $can_results || $can_
                     <ul class="nav navbar-nav navbar-left">
                     <?php if ($can_manage_tables): ?>
                     <li><a href="#">Tabel</a><ul class="dropdown-menu">
-                        <?php if ($can_users): ?><li><a href="modul/tabel/pemakai.php">Data Pemakai Aplikasi</a></li><?php endif; ?>
-                        <?php if ($is_admin): ?><li><a href="modul/akses/roles.php">Custom Role & Hak Akses</a></li><?php endif; ?>
+                        <?php if ($can_users): ?><li><a href="modul/akses/roles.php">Data Pemakai Aplikasi</a></li><?php endif; ?>
                         <?php if ($can_mail): ?><li><a href="modul/tabel/email_validasi.php">Konfigurasi Email Validasi</a></li><?php endif; ?>
                         <?php if ($can_schedule_validation): ?><li><a href="modul/tabel/parameter_validasi_jadwal.php">Parameter Validasi Jadwal</a></li><?php endif; ?>
                         <?php if ($can_calendar): ?><li><a href="modul/qa/tanggal_merah/tanggal_merah.php">Custom Tanggal Merah</a></li><?php endif; ?>

@@ -34,6 +34,7 @@ $orderInput = $_POST['order'][0] ?? [];
 $orderIndex = (int)(is_array($orderInput) ? ($orderInput['column'] ?? 0) : 0);
 $orderDirection = strtolower((string)(is_array($orderInput) ? ($orderInput['dir'] ?? 'asc') : 'asc')) === 'desc' ? 'DESC' : 'ASC';
 $response = ['draw' => $draw, 'recordsTotal' => 0, 'recordsFiltered' => 0, 'data' => []];
+$compact = (string)($_POST['view'] ?? '') === 'compact';
 
 try {
     if (!$konek->set_charset('utf8mb4')) {
@@ -69,13 +70,15 @@ try {
         $response['recordsFiltered'] = $response['recordsTotal'];
     }
 
-    $orderColumns = [
-        'u.uid', 'u.uname', 'role_label', 'u.seksi', 'u.admin',
-        'u.pembuat', 'u.pemeriksa', 'u.penyetuju', 'u.block', 'u.online'
-    ];
+    $orderColumns = $compact
+        ? ['u.uid', 'u.uname', 'role_label', 'u.seksi']
+        : ['u.uid', 'u.uname', 'role_label', 'u.seksi', 'u.admin',
+            'u.pembuat', 'u.pemeriksa', 'u.penyetuju', 'u.block', 'u.online'];
     $orderBy = $orderColumns[$orderIndex] ?? 'u.uid';
-    $sql = "SELECT u.uid,u.uname,u.seksi,u.admin,u.pembuat,u.pemeriksa,"
-        . "u.penyetuju,u.block,u.online,$roleLabel AS role_label "
+    $selectColumns = $compact
+        ? 'u.uid,u.uname,u.seksi'
+        : 'u.uid,u.uname,u.seksi,u.admin,u.pembuat,u.pemeriksa,u.penyetuju,u.block,u.online';
+    $sql = "SELECT $selectColumns,$roleLabel AS role_label "
         . "FROM `user` u $joins $where ORDER BY $orderBy $orderDirection,u.uid ASC LIMIT ?,?";
     $stmt = $konek->prepare($sql);
     if (!$stmt) {
@@ -92,30 +95,39 @@ try {
         $uid = (string)$row['uid'];
         $safeUid = pemakaiDataHtml($uid);
         $encodedUid = pemakaiDataHtml(rawurlencode($uid));
-        $actions = '<a class="btn btn-xs btn-warning" href="pemakai_edit.php?xuid=' . $encodedUid
-            . '"><i class="fa fa-pencil"></i> Edit</a> '
-            . '<a class="btn btn-xs btn-primary" href="pemakai_resetpwd.php?xuid=' . $encodedUid
-            . '"><i class="fa fa-refresh"></i> Reset Password</a>';
+        $actionBase = $compact ? '../tabel/' : '';
+        $editLabel = $compact ? '' : ' Edit';
+        $resetLabel = $compact ? '' : ' Reset Password';
+        $deleteLabel = $compact ? '' : ' Hapus';
+        $actions = '<a class="btn btn-xs btn-warning" title="Edit user" aria-label="Edit user ' . $safeUid
+            . '" href="' . $actionBase . 'pemakai_edit.php?xuid=' . $encodedUid
+            . '"><i class="fa fa-pencil"></i>' . $editLabel . '</a> '
+            . '<a class="btn btn-xs btn-primary" title="Reset password" aria-label="Reset password user ' . $safeUid
+            . '" href="' . $actionBase . 'pemakai_resetpwd.php?xuid=' . $encodedUid
+            . '"><i class="fa fa-refresh"></i>' . $resetLabel . '</a>';
         if (strtolower($uid) !== 'admin') {
-            $actions .= ' <button type="button" class="btn btn-xs btn-danger btn-hapus" data-uid="'
-                . $safeUid . '"><i class="fa fa-trash"></i> Hapus</button>';
+            $actions .= ' <button type="button" class="btn btn-xs btn-danger btn-hapus" title="Hapus user" aria-label="Hapus user '
+                . $safeUid . '" data-uid="' . $safeUid . '"><i class="fa fa-trash"></i>' . $deleteLabel . '</button>';
         }
         $tick = static function ($value) {
             return strtoupper((string)$value) === 'Y' ? '✓' : '';
         };
-        $response['data'][] = [
+        $data = [
             '<b>' . $safeUid . '</b>',
             pemakaiDataHtml($row['uname']),
             pemakaiDataHtml($row['role_label']),
-            pemakaiDataHtml($row['seksi']),
-            $tick($row['admin']),
-            $tick($row['pembuat']),
-            $tick($row['pemeriksa']),
-            $tick($row['penyetuju']),
-            $tick($row['block']),
-            $tick($row['online']) === '✓' ? '●' : '',
-            $actions
+            pemakaiDataHtml($row['seksi'])
         ];
+        if (!$compact) {
+            $data[] = $tick($row['admin']);
+            $data[] = $tick($row['pembuat']);
+            $data[] = $tick($row['pemeriksa']);
+            $data[] = $tick($row['penyetuju']);
+            $data[] = $tick($row['block']);
+            $data[] = $tick($row['online']) === '✓' ? '●' : '';
+        }
+        $data[] = $actions;
+        $response['data'][] = $data;
     }
     $stmt->close();
 } catch (Throwable $error) {

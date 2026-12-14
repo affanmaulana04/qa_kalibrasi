@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/qa_format_aa.php';
+require_once __DIR__ . '/qa_decimal_text.php';
+require_once __DIR__ . '/qa_section_identity.php';
 /**
  * Import migrasi QA A-Z. Native PHP mysqli + ZipArchive + SimpleXML.
  * Database: MyISAM, latin1_swedish_ci. No transactions or foreign keys.
@@ -22,7 +24,7 @@ function qaMigCatalog(): array {
         'V' => 'Sigmat Digital', 'W' => 'Bevel protractor', 'X' => 'Dial Indicator',
         'Y' => 'Hygro Thermometer', 'Z' => 'Blow Timer', 'AA' => 'pH Meter',
         'AB' => 'Electric Driver', 'AC' => 'Tang Ampere digital',
-        'AD' => 'Barrel Temperature', 'AE' => 'Kalibrasi External', 'AF' => 'Penggaris Siku'
+        'AD' => 'Barrel Temperature', 'AE' => 'Kalibrasi External', 'AF' => 'Penggaris Siku', 'AG' => 'Display Timer'
     ];
 }
 function qaMigAliases(): array {
@@ -63,6 +65,10 @@ function qaMigColsHistory(): array {
 }
 function qaMigClean(string $s): string {
     return trim(str_replace("\xc2\xa0", ' ', $s));
+}
+
+function qaMigNumericCell(string $raw): string {
+    return qaDecimalNumberText($raw);
 }
 function qaMigDate(string $v, bool $allowBlank = true): ?string {
     // Input Excel: DD-MM-YYYY (10-10-2026), boleh juga 10 - 10 - 2026.
@@ -196,6 +202,8 @@ function qaMigReadXlsx(string $path): array {
                         }
                     } elseif ($type === 'b') {
                         $value = $v === '1' ? 'TRUE' : 'FALSE';
+                    } elseif ($type === '' || $type === 'n') {
+                        $value = qaMigNumericCell($v);
                     } else {
                         $value = $v;
                     }
@@ -489,24 +497,24 @@ function qaMigPlan(mysqli $db, array $data): array {
     $newSections = [];
     $kalColResult = $db->query("SHOW COLUMNS FROM qa_part LIKE 'kalibrator'");
     $kalColExists = $kalColResult && $kalColResult->num_rows > 0;
-    foreach (qaMigQuery($db, 'SELECT nama_seksi FROM qa_seksi_master') as $s)
-        $sections[strtoupper(trim($s['nama_seksi']))] = $s['nama_seksi'];
+    foreach (qaSectionIdentityIndex(qaSectionIdentityRows($db)) as $key => $section)
+        $sections[$key] = $section['nama_seksi'];
     foreach ($data['master'] as $m) {
         $no = $m['NO_ALAT'];
         $e = [];
         if ($no === '' || $m['NAMA_ALAT'] === '' || $m['SEKSI_PEMILIK'] === '')
             $e[] = 'No. Alat, Nama Alat, dan Seksi wajib diisi.';
-        $formatValid = (bool)preg_match('/^(?:[A-Z]|AA|AB|AC|AD|AE|AF)$/', $m['FORMAT_FINAL']);
+        $formatValid = (bool)preg_match('/^(?:[A-Z]|AA|AB|AC|AD|AE|AF|AG)$/', $m['FORMAT_FINAL']);
         if (!$formatValid)
             $e[] = 'Nama alat pada baris ' . $m['_row'] . ' tidak dikenali, Silahkan Pilih Format A-Z jika ada format yang sama.';
         if (isset($seen[$no]))
             $e[] = 'Nomor alat duplikat pada MASTER_ALAT (baris ' . $seen[$no] . ').';
         $seen[$no] = $m['_row'];
-        $sect = strtoupper(trim($m['SEKSI_PEMILIK']));
+        $sect = qaSectionKey($m['SEKSI_PEMILIK']);
         // Seksi baru valid: ditampilkan dalam preview, baru disimpan saat Import.
         // Seksi existing tetap dipakai tanpa menambah duplikat.
-        if (isset($sections[$sect]))
-            $m['SEKSI_PEMILIK'] = $sections[$sect];
+        if (isset($sections[$sect])) $m['SEKSI_PEMILIK'] = $sections[$sect];
+        $sect = qaSectionKey($m['SEKSI_PEMILIK']);
         if (!preg_match('/^[0-9]{1,5}$/', $m['PERIODE_KALIBRASI_HARI']) || (int)$m['PERIODE_KALIBRASI_HARI'] <= 0)
             $e[] = 'Periode wajib berupa angka hari positif.';
         $jenisExcel = strtoupper(trim((string)($m['JENIS_PEMERIKSAAN'] ?? '')));
@@ -671,6 +679,7 @@ function qaMigApply(mysqli $db, array $data, string $actor): array {
     $db->query('LOCK TABLES qa_alat_registry WRITE, qa_part WRITE, qa_migrasi_alat_meta WRITE, qa_migrasi_bbrau WRITE, qa_seksi_master WRITE, qa_pengecekan READ');
     $result = ['seksi_baru' => 0, 'alat_baru' => 0, 'alat_dilewati' => 0, 'kalibrator_diperbarui' => 0, 'jenis_diperbarui' => 0, 'riwayat_baru' => 0, 'riwayat_dilewati' => 0];
     try {
+        qaSectionIdentityRows($db, true);
         $plan = qaMigPlan($db, $data);
         if ($plan['errors'])
             throw new RuntimeException('Data berubah sejak preview. Import dihentikan: ' . $plan['errors'][0]);
@@ -680,7 +689,9 @@ function qaMigApply(mysqli $db, array $data, string $actor): array {
             qaMigExec($db, 'INSERT INTO qa_seksi_master (nama_seksi) VALUES (?)', [$seksi]);
             $result['seksi_baru']++;
         }
+        qaSectionIdentityRows($db, true);
         foreach ($data['master'] as $i => $m) {
+            $m['SEKSI_PEMILIK'] = $plan['master'][$i]['seksi'];
             $no = $m['NO_ALAT'];
             $status = $plan['master'][$i]['status'];
             if ($status === 'SUDAH_ADA') {
@@ -715,6 +726,7 @@ function qaMigApply(mysqli $db, array $data, string $actor): array {
             qaMigExec($db, "INSERT INTO qa_alat_registry (no_part,status_alat,created_by) VALUES (?,'AKTIF',?)", [$no, $actor]);
             $regId = (int)$db->insert_id;
             $fields = ['alat_registry_id' => $regId, 'no_part' => $no, 'nama_part' => $m['NAMA_ALAT'], 'seksi_pemilik' => $m['SEKSI_PEMILIK'],
+                'seksi_master_id' => qaResolveSection($db, $m['SEKSI_PEMILIK'])['id'],
                 'jenis_laporan' => $m['JENIS_PEMERIKSAAN'] === 'VERIFIKASI'?'verifikasi':'kalibrasi',
                 'format_laporan' => $m['FORMAT_FINAL'], 'periode_kalibrasi' => (int)$m['PERIODE_KALIBRASI_HARI'],
                 'status' => 'aktif', 'titik_standar_json' => '[]', 'spesifikasi' => $m['SPESIFIKASI'],

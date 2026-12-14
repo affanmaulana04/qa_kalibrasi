@@ -1926,6 +1926,12 @@ td.qa-header-colon {
 
     // Both print entry points expose the same normalized snapshot to print finishing.
     window.qaExcelPrintData = data;
+    <?php readfile(__DIR__ . '/../../../js/qa_format_ag_print.js'); ?>
+    if (String(data.format || data.format_laporan || '').toUpperCase() === 'AG') {
+        document.getElementById('report').innerHTML = qaRenderAGReport(data, qaSignatureName, qaApprovalDate);
+        window.qaPrintReady = true;
+        return;
+    }
     const qaStopwatchAA = data.format === 'AA' && /stop\s*watch/i.test(String(data.nama_alat || data.nama_part || ''));
     const qaCleanReport = () => {
         const root = document.getElementById('report');
@@ -5607,9 +5613,13 @@ td.qa-header-colon {
                                 <table style="width:100%; border-collapse: collapse; text-align:center; table-layout:fixed;">
                                     <colgroup><col style="width: 10%;"><col style="width: 20%;"><col style="width: 20%;"><col style="width: 25%;"><col style="width: 25%;"></colgroup>
                                     <tr>
-                                        <td rowspan="2" width="10%" style="border-right: 1px solid #000; border-bottom: 1px solid #000; vertical-align:middle; padding:7px 3px; line-height:1.35; white-space:normal;">NO</td>
-                                        <td colspan="2" width="40%" style="border-right: 1px solid #000; border-bottom: 1px solid #000; vertical-align:middle; padding:7px 3px; line-height:1.35; white-space:normal;">NILAI STANDAR</td>
+                                        <td rowspan="3" width="10%" style="border-right: 1px solid #000; border-bottom: 1px solid #000; vertical-align:middle; padding:7px 3px; line-height:1.35; white-space:normal;">NO</td>
+                                        <td colspan="2" rowspan="2" width="40%" style="border-right: 1px solid #000; border-bottom: 1px solid #000; vertical-align:middle; padding:7px 3px; line-height:1.35; white-space:normal;">NILAI STANDAR</td>
                                         <td colspan="2" width="50%" style="border-bottom: 1px solid #000; vertical-align:middle; padding:7px 3px; line-height:1.35; white-space:normal;">HASIL</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="border-right:1px solid #000;border-bottom:1px solid #000;">Searah jarum jam</td>
+                                        <td style="border-bottom:1px solid #000;">Berlawanan arah jarum jam</td>
                                     </tr>
                                     <tr>
                                         <td colspan="2" style="border-right: 1px solid #000; border-bottom: 1px solid #000; padding:6px 3px; line-height:1.35; vertical-align:middle;">${val(data.satuan)}</td>
@@ -5834,7 +5844,7 @@ if (window.qaExcelPrintData?.format === 'A' && !document.querySelector('#report 
     'use strict';
     const data = window.qaExcelPrintData;
     const root = document.getElementById('report');
-    if (!data || !root || data.format === 'AE') return;
+    if (!data || !root || data.format === 'AE' || data.format === 'AG') return;
     // Geometry is transcribed from the grouped forms in Tipe_Format.xlsx.
     // Only proportions/styles are reference data; readings and names remain live.
     const profiles = /* QA_REFERENCE_PROFILES */ {"A":{"aspect":0.4933,"inset":0.04762,"sign":0.2381,"font":"Calibri","fontPt":11.0,"widthPt":1008,"gridAspect":0.28051,"code":"STIS-CMFG4-06/R1","info":[10.5263,21.0526,15.7895,52.6316]},"B":{"aspect":1.17188,"inset":0.07143,"sign":0.5,"font":"Times New Roman","fontPt":10.0,"widthPt":672,"gridAspect":0,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,25.0,25.0]},"C":{"aspect":1.25521,"inset":0.08333,"sign":0.41667,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0.42188,"code":"STIS-CMFG4-05/R4","info":[20.0,30.0,30.0,20.0]},"D":{"aspect":1.14844,"inset":0.07143,"sign":0.42857,"font":"Calibri","fontPt":11.0,"widthPt":672,"gridAspect":0.48996,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,33.3333,16.6667]},"E":{"aspect":1.17188,"inset":0.07143,"sign":0.42857,"font":"Calibri","fontPt":11.0,"widthPt":672,"gridAspect":0.48996,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,25.0,25.0]},"F":{"aspect":1.53516,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0.44271,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"G":{"aspect":1.21034,"inset":0.07692,"sign":0.46154,"font":"Calibri","fontPt":10.0,"widthPt":624,"gridAspect":0.41466,"code":"STIS-CMFG4-05/R4","info":[18.1818,36.3636,27.2727,18.1818]},"H":{"aspect":1.45908,"inset":0.04762,"sign":0.2381,"font":"Times New Roman","fontPt":11.0,"widthPt":1008,"gridAspect":1.26637,"code":"STIS-CMFG4-06 / R1","info":[10.5263,21.0526,15.7895,52.6316]},"I":{"aspect":0.99442,"inset":0.07143,"sign":0.21429,"font":"Calibri","fontPt":11.0,"widthPt":672,"gridAspect":0.64844,"code":"STIS-CMFG4-06/R1","info":[16.6667,16.6667,16.6667,50.0]},"J":{"aspect":0.95625,"inset":0.06667,"sign":0.53333,"font":"Times New Roman","fontPt":12.0,"widthPt":720,"gridAspect":0.43542,"code":"STIS-CMFG4-39/R3","info":[23.0769,30.7692,23.0769,23.0769]},"K":{"aspect":1.19531,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0.42188,"code":"STIS-CMFG4-05/R3","info":[20.0,30.0,30.0,20.0]},"L":{"aspect":1.3112,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"M":{"aspect":1.41707,"inset":0.07692,"sign":0.53846,"font":"Times New Roman","fontPt":11.0,"widthPt":624,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[18.1818,36.3636,27.2727,18.1818]},"N":{"aspect":1.3738,"inset":0.07692,"sign":0.46154,"font":"Calibri","fontPt":11.0,"widthPt":624,"gridAspect":0.59014,"code":"STIS-CMFG4-05/R4","info":[18.1818,36.3636,27.2727,18.1818]},"O":{"aspect":0.86673,"inset":0.05882,"sign":0.17647,"font":"Calibri","fontPt":11.0,"widthPt":816,"gridAspect":0.57721,"code":"STIS-CMFG4-06 / R1"},"P":{"aspect":0.93997,"inset":0.05263,"sign":0.31579,"font":"Times New Roman","fontPt":10.0,"widthPt":912,"gridAspect":0.66447,"code":"STIS-CMFG4-06 / R1","info":[11.7647,17.6471,17.6471,52.9412]},"Q":{"aspect":1.32812,"inset":0.05263,"sign":0.31579,"font":"Calibri","fontPt":11.0,"widthPt":912,"gridAspect":1.1176,"code":"STIS-CMFG4-06 / R1","info":[11.7647,11.7647,17.6471,58.8235]},"R":{"aspect":1.44141,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":10.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"T":{"aspect":0.64773,"inset":0.04545,"sign":0.31818,"font":"Calibri","fontPt":11.0,"widthPt":1056,"gridAspect":0.40483,"code":"STIS-CMFG4-06/R1","info":[10.0,25.0,15.0,50.0]},"U":{"aspect":1.32682,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0.52734,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"V":{"aspect":1.49479,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"W":{"aspect":1.1875,"inset":0.07692,"sign":0.46154,"font":"Calibri","fontPt":11.0,"widthPt":624,"gridAspect":0.43269,"code":"STIS-CMFG4-03/R4","info":[18.1818,36.3636,27.2727,18.1818]},"X":{"aspect":1.54688,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0.45964,"code":"STIS-CMFG4-03/R4","info":[20.0,30.0,30.0,20.0]},"Y":{"aspect":1.10268,"inset":0.07143,"sign":0.42857,"font":"Times New Roman","fontPt":11.0,"widthPt":672,"gridAspect":0.42522,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,25,25]},"S":{"aspect":1.36068,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-05 / R4","info":[20.0,30.0,30.0,20.0]},"Z":{"aspect":1.25911,"inset":0.08333,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0,"code":"STIS-CMFG4-05/R3","info":[20.0,30.0,30.0,20.0]},"AA":{"aspect":1.10938,"inset":0.07692,"sign":0.46154,"font":"Calibri","fontPt":11.0,"widthPt":624,"gridAspect":0,"code":"STIS-CMFG4-03/R4","info":[18.1818,36.3636,27.2727,18.1818]},"AB":{"aspect":1.07924,"inset":0.07143,"sign":0.42857,"font":"Calibri","fontPt":10.0,"widthPt":672,"gridAspect":0,"code":"STIS-CMFG4-05/R4","info":[25.0,33.3333,25.0,16.6667]},"AC":{"aspect":1.16629,"inset":0.07143,"sign":0.5,"font":"Calibri","fontPt":11.0,"widthPt":672,"gridAspect":0.51004,"code":"STIS-CMFG4-05/R4","info":[16.6667,33.3333,25.0,25.0]},"AD":{"aspect":1.23047,"inset":0.08333,"sign":0.41667,"font":"Calibri","fontPt":11.0,"widthPt":576,"gridAspect":0.44141,"code":"STIS-CMFG4-05/R4","info":[20.0,30.0,30.0,20.0]}};
@@ -6006,7 +6016,7 @@ if (window.qaExcelPrintData?.format === 'A' && !document.querySelector('#report 
         // E's T1/T2 pairs are symmetric: either channel may be left unused.
         const resultColumns = {
             A:[6,7,8,9,10,11,12,13], H:[6,7,8,9,10,11,12,13,15],
-            C:[5], E:[2,3,4,5], T:[9,10], V:[3]
+            C:[5], E:[2,3,4,5], G:[3,4], T:[9,10], V:[3]
         };
         const metadataLabels = {
             B:['STANDAR TOLERANSI'],

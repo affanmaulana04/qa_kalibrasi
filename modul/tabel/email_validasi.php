@@ -114,6 +114,28 @@ $tableReady =
 
 $flash = '';
 $flashType = 'success';
+$categoryLabels = [
+    'DAILY_TO' => 'Harian — Penerima utama',
+    'DAILY_CC' => 'Harian — Tembusan',
+    'WEEKLY_TO' => 'Mingguan — Penerima utama',
+    'WEEKLY_CC' => 'Mingguan — Tembusan',
+    'MONTHLY_TO' => 'Bulanan — Penerima utama',
+    'MONTHLY_CC' => 'Bulanan — Tembusan',
+    'TUJUAN' => 'Tujuan lama',
+    'MENGETAHUI' => 'Mengetahui (lama)',
+];
+$emailChoices = [
+    'DAILY_TO:PEMERIKSAAN' => ['DAILY_TO', 'PEMERIKSAAN', 'Harian — Pemeriksa — Penerima utama'],
+    'DAILY_TO:PERSETUJUAN' => ['DAILY_TO', 'PERSETUJUAN', 'Harian — Penyetuju — Penerima utama'],
+    'DAILY_CC:PEMERIKSAAN' => ['DAILY_CC', 'PEMERIKSAAN', 'Harian — Pemeriksa — Tembusan'],
+    'DAILY_CC:PERSETUJUAN' => ['DAILY_CC', 'PERSETUJUAN', 'Harian — Penyetuju — Tembusan'],
+    'WEEKLY_TO' => ['WEEKLY_TO', 'PEMERIKSAAN', 'Mingguan — Penerima utama'],
+    'WEEKLY_CC' => ['WEEKLY_CC', 'PEMERIKSAAN', 'Mingguan — Tembusan'],
+    'MONTHLY_TO:PEMERIKSAAN' => ['MONTHLY_TO', 'PEMERIKSAAN', 'Bulanan — Pemeriksa — Penerima utama'],
+    'MONTHLY_TO:PERSETUJUAN' => ['MONTHLY_TO', 'PERSETUJUAN', 'Bulanan — Penyetuju — Penerima utama'],
+    'MONTHLY_CC:PEMERIKSAAN' => ['MONTHLY_CC', 'PEMERIKSAAN', 'Bulanan — Pemeriksa — Tembusan'],
+    'MONTHLY_CC:PERSETUJUAN' => ['MONTHLY_CC', 'PERSETUJUAN', 'Bulanan — Penyetuju — Tembusan'],
+];
 
 // ============================================================
 // PROSES FORM
@@ -166,25 +188,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($action === 'add') {
 
-            $jenisValidasi =
-                strtoupper(
-                    trim(
-                        (string)(
-                            $_POST['jenis_validasi']
-                            ?? ''
-                        )
-                    )
-                );
-
-            $tipePenerima =
-                strtoupper(
-                    trim(
-                        (string)(
-                            $_POST['tipe_penerima']
-                            ?? ''
-                        )
-                    )
-                );
+            $emailChoiceKey = strtoupper(trim((string)($_POST['email_choice'] ?? '')));
+            $emailChoice = $emailChoices[$emailChoiceKey] ?? null;
+            $tipePenerima = $emailChoice[0] ?? '';
+            // Nilai ini tetap disimpan untuk membedakan tahap validasi.
+            // Weekly tidak memiliki tahap; PEMERIKSAAN hanya nilai penyimpanan internal.
+            $jenisValidasi = $emailChoice[1] ?? '';
 
             $uidDipilih =
                 trim(
@@ -194,25 +203,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     )
                 );
 
-            if (
-                !in_array(
-                    $jenisValidasi,
-                    [
-                        'PEMERIKSAAN',
-                        'PERSETUJUAN'
-                    ],
-                    true
-                )
-            ) {
+            if (!$emailChoice) {
                 $flash =
-                    'Jenis validasi tidak valid.';
-
-                $flashType =
-                    'danger';
-
-            } elseif ($tipePenerima !== 'MENGETAHUI') {
-                $flash =
-                    'Kategori penerima tidak valid.';
+                    'Pilihan kategori email tidak valid.';
 
                 $flashType =
                     'danger';
@@ -285,6 +278,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $flashType =
                         'danger';
 
+                } elseif (substr($tipePenerima, -3) === '_TO'
+                    && strpos($tipePenerima, 'WEEKLY_') !== 0
+                    && !qaRbacCanForUser(
+                        $konek,
+                        $uidDipilih,
+                        $jenisValidasi === 'PEMERIKSAAN' ? 'approval_pemeriksa' : 'approval_penyetuju'
+                    )) {
+                    $flash = 'Penerima utama harus memiliki hak akses ' .
+                        ($jenisValidasi === 'PEMERIKSAAN' ? 'Pemeriksa.' : 'Penyetuju.');
+                    $flashType = 'danger';
+
+                } elseif ($tipePenerima === 'WEEKLY_TO'
+                    && !array_filter(
+                        ['kalibrasi', 'masterdata', 'jadwal_harian', 'jadwal_bulanan',
+                            'jadwal_bulanan_internal', 'jadwal_bulanan_external'],
+                        static function ($permission) use ($konek, $uidDipilih) {
+                            return qaRbacCanForUser($konek, $uidDipilih, $permission);
+                        }
+                    )) {
+                    $flash = 'Penerima utama mingguan harus memiliki akses jadwal kalibrasi.';
+                    $flashType = 'danger';
+
                 } else {
 
                     $emailLive =
@@ -322,7 +337,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 c.jenis_validasi = ?
 
                             AND
-                                c.tipe_penerima = 'MENGETAHUI'
+                                c.tipe_penerima = ?
 
                             AND
                                 c.status = 'aktif'
@@ -347,8 +362,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($stmtDup) {
 
                         $stmtDup->bind_param(
-                            'ss',
+                            'sss',
                             $jenisValidasi,
+                            $tipePenerima,
                             $emailLive
                         );
 
@@ -380,9 +396,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $flash =
                             'Email '
                             . $emailLive
-                            . ' sudah digunakan pada role '
+                            . ' sudah digunakan pada tahap '
                             . $roleLabel
-                            . ' sebagai Mengetahui.';
+                            . ' pada kategori ' . ($categoryLabels[$tipePenerima] ?? $tipePenerima) . '.';
 
                         $flashType =
                             'danger';
@@ -450,7 +466,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                                     $flash =
                                         'User tersebut sudah terdaftar '
-                                        . 'pada role yang sama.';
+                                        . 'pada tahap dan kategori yang sama.';
 
                                 } else {
 
@@ -645,6 +661,12 @@ if ($tableReady) {
 
                 FIELD(
                     c.tipe_penerima,
+                    'DAILY_TO',
+                    'DAILY_CC',
+                    'WEEKLY_TO',
+                    'WEEKLY_CC',
+                    'MONTHLY_TO',
+                    'MONTHLY_CC',
                     'TUJUAN',
                     'MENGETAHUI'
                 ),
@@ -923,7 +945,7 @@ terlebih dahulu.
 
 <?php else: ?>
 
-<p>Penerima utama (To) mengikuti izin role Pemeriksa atau Penyetuju. Pengaturan di bawah ini untuk penerima salinan (CC).</p>
+<p>Daftarkan penerima satu per satu. Hanya user yang tercantum dan aktif yang menerima reminder. Penerima utama mendapat reminder langsung, sedangkan Tembusan mendapat salinannya. Pilih Harian atau Bulanan beserta tahap Pemeriksa/Penyetuju, atau Mingguan yang tidak memiliki tahap validasi. Penerima utama validasi harus punya hak akses untuk tahap yang dipilih.</p>
 
 <form
     method="post"
@@ -946,55 +968,23 @@ terlebih dahulu.
     value="add"
 >
 
-<div class="col-md-2">
+                    <div class="col-md-4">
                         <div class="form-group">
 
 <label>
-Role
+Kategori email
 </label>
 
 <select
     class="form-control"
-    name="jenis_validasi"
-    id="jenis_validasi"
+    name="email_choice"
+    id="email_choice"
     required
 >
 
-<option value="PEMERIKSAAN">
-
-Pemeriksa
-
-</option>
-
-<option value="PERSETUJUAN">
-
-Penyetuju
-
-</option>
-
-</select>
-
-</div>
-                    </div>
-                    <div class="col-md-2">
-                        <div class="form-group">
-
-<label>
-Kategori
-</label>
-
-<select
-    class="form-control"
-    name="tipe_penerima"
-    id="tipe_penerima"
-    required
->
-
-<option value="MENGETAHUI">
-
-Mengetahui
-
-</option>
+<?php foreach ($emailChoices as $value => $choice): ?>
+<option value="<?php echo evEsc($value); ?>"><?php echo evEsc($choice[2]); ?></option>
+<?php endforeach; ?>
 
 </select>
 
@@ -1054,7 +1044,7 @@ echo evEsc(
 <div class="qa-user-picker" id="qa-user-picker">
                                 <div class="qa-user-picker-input">
         <input type="text" id="qa-user-search" class="form-control"
-               placeholder="Cari UID, nama, atau email..." autocomplete="new-password" name="qa_lookup_only" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" readonly required>
+               placeholder="Cari UID, nama, atau email..." autocomplete="off" name="qa_lookup_only" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" required>
         <span class="qa-user-picker-arrow" id="qa-user-arrow" aria-hidden="true">&#9662;</span>
     </div>
                                 <div class="qa-user-picker-menu" id="qa-user-menu" role="listbox">
@@ -1107,7 +1097,7 @@ No
     style="width:130px;"
 >
 
-Role
+Tahap
 
 </th>
                                 <th
@@ -1115,7 +1105,7 @@ Role
     style="width:130px;"
 >
 
-Jenis
+Kategori
 
 </th>
                                 <th style="width:130px;">
@@ -1160,13 +1150,15 @@ Aksi
                                 <td class="text-center">
 
 <?php
-if (
+if (strpos((string)$row['tipe_penerima'], 'WEEKLY_') === 0) {
+    echo 'Umum';
+} elseif (
     $row[
         'jenis_validasi'
     ]
     ===
     'PEMERIKSAAN'
-):
+) {
     ?>
 
 <span
@@ -1180,7 +1172,7 @@ Pemeriksa
 
 </span>
 
-<?php else: ?>
+<?php } else { ?>
 
 <span
     class="
@@ -1193,36 +1185,14 @@ Penyetuju
 
 </span>
 
-<?php endif; ?>
+<?php } ?>
 
 </td>
                                 <td class="text-center">
 
 <?php
-if (
-    $row[
-        'tipe_penerima'
-    ]
-    ===
-    'TUJUAN'
-):
-    ?>
-
-<span class="type-tujuan">
-
-Tujuan lama (tidak dipakai)
-
-</span>
-
-<?php else: ?>
-
-<span class="type-mengetahui">
-
-Mengetahui
-
-</span>
-
-<?php endif; ?>
+    echo evEsc($categoryLabels[$row['tipe_penerima']] ?? $row['tipe_penerima']);
+?>
 
 </td>
                                 <td>
@@ -1400,7 +1370,6 @@ Belum ada konfigurasi email.
                 }
 
                 input.addEventListener('focus', function() {
-                    input.removeAttribute('readonly');
                     open();
                 });
                 input.addEventListener('click', open);

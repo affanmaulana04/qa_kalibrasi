@@ -90,7 +90,7 @@ $selectedCustomRole = qaRbacRoleForUser($konek, (string)$user['uid']);
             <div class="container-fluid">
                 <div class="navbar-header"><a class="navbar-brand" href="../../media.php"><img src="../../images/toto.png"></a></div>
                 <ul class="nav navbar-nav navbar-left">
-                    <li><a href="pemakai.php"><i class="fa fa-arrow-left"></i> Tabel Pemakai QA</a></li>
+                    <li><a href="../akses/roles.php#daftar-pemakai"><i class="fa fa-arrow-left"></i> Daftar Pemakai QA</a></li>
                 </ul>
                 <ul class="nav navbar-nav navbar-right">
                     <li><a><i class="fa fa-user"></i> <?php echo htmlspecialchars($nama_pemakai, ENT_QUOTES); ?></a></li>
@@ -129,7 +129,7 @@ $selectedCustomRole = qaRbacRoleForUser($konek, (string)$user['uid']);
         <script>
             $(function() {
                 $('#batal').on('click', function() {
-                    window.location.href = 'pemakai.php';
+                    window.location.href = '../akses/roles.php#daftar-pemakai';
                 });
                 $('#simpan').on('click', function() {
                     var f = $('#formUser')[0];
@@ -145,7 +145,7 @@ $selectedCustomRole = qaRbacRoleForUser($konek, (string)$user['uid']);
                                 type: BootstrapDialog.TYPE_SUCCESS,
                                 message: r.message,
                                 callback: function() {
-                                    window.location.href = 'pemakai.php';
+                                    window.location.href = '../akses/roles.php#daftar-pemakai';
                                 }
                             });
                         } else {

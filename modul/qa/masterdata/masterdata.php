@@ -6,6 +6,7 @@ if (empty($_SESSION['login'])) {
     exit();
 }
 require_once __DIR__ . '/../../../inc/inc_koneksi.php';
+require_once __DIR__ . '/../../../inc/qa_decimal_text.php';
 require_once __DIR__ . '/../../../inc/qa_report_rules.php';
 require_once __DIR__ . '/../../../inc/qa_seksi_akses.php';
 require_once __DIR__ . '/../../../inc/qa_jadwal.php';
@@ -1157,6 +1158,8 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                                     </th>
                                     <th>STATUS
                                     </th>
+                                    <th>POSISI ALAT
+                                    </th>
                                     <th>KALIBRATOR
                                     </th>
                                     <th>KETERANGAN
@@ -1174,7 +1177,7 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                         if ($sec !== $lastSection) {
                             $lastSection = $sec;
                             $no = 0; // Nomor dimulai kembali setiap seksi seperti versi terbaru.
-                            echo '<tr class="tr-seksi"><td colspan="10" class="text-left">SEKSI: ' . h(strtoupper($sec)) . '</td></tr>';
+                            echo '<tr class="tr-seksi"><td colspan="11" class="text-left">SEKSI: ' . h(strtoupper($sec)) . '</td></tr>';
                         }
                         $no++;
                         $negative = isNegativeMasterStatus($r['_display_status'] ?? '');
@@ -1185,7 +1188,7 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                         }
                         // Kalibrator adalah alat referensi (mis. Micrometer), bukan petugas.
                         $kalibrator = masterColValue($r, ['kalibrator'], '');
-                        $res = trim((string)($r['resolusi'] ?? ''));
+                        $res = trim(qaMeasurementDisplayText($r['resolusi'] ?? ''));
                         $kls = trim((string)($r['kls'] ?? ''));
                         $resKls = trim($res . ($kls !== ''?' / ' . $kls:''));
                         if ($resKls === '')
@@ -1210,7 +1213,7 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                                         <?= h($r['nama_part'])?>
                                     </td>
                                     <td class="text-left">
-                                        <?= h($r['spesifikasi'] ?? ($r['ukuran'] ?? ''))?>
+                                        <?= h(qaMeasurementDisplayText($r['spesifikasi'] ?? ($r['ukuran'] ?? '')))?>
                                     </td>
                                     <td class="text-left">
                                         <b>
@@ -1232,6 +1235,9 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                                         </span>
                                     </td>
                                     <td>
+                                        <?= h($r['posisi_alat'] ?? 'SEKSI')?>
+                                    </td>
+                                    <td>
                                         <?= h($kalibrator)?>
                                     </td>
                                     <td class="text-center">
@@ -1241,7 +1247,7 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                             <?php endforeach;
                     if ($no === 0):?>
                             <tr>
-                                    <td colspan="10" class="text-center">
+                                    <td colspan="11" class="text-center">
                                     Tidak ada data.
                                 </td>
                                 </tr>
@@ -1315,7 +1321,7 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                     $fungsi = $fungsiAktifByNo[strtoupper(originalNoPartFromArchive((string)($r['no_part'] ?? '')))] ?? '';
                 }
                 $kalibrator = masterColValue($r, ['kalibrator'], '');
-                $res = trim((string)($r['resolusi'] ?? ''));
+                $res = trim(qaMeasurementDisplayText($r['resolusi'] ?? ''));
                 $kls = trim((string)($r['kls'] ?? ''));
                 $resKls = trim($res . ($kls !== '' ? ' / ' . $kls : ''));
                 if ($resKls === '') {
@@ -1339,7 +1345,7 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                                 <?= h($r['nama_part'])?>
                             </td>
                                     <td class="text-left">
-                                <?= h($r['spesifikasi'] ?? ($r['ukuran'] ?? ''))?>
+                                <?= h(qaMeasurementDisplayText($r['spesifikasi'] ?? ($r['ukuran'] ?? '')))?>
                             </td>
                                     <td class="text-left">
                                 <b>
@@ -1444,7 +1450,7 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                         <?= h($r['nama_part'])?>
                     </td>
                                     <td class="text-left">
-                        <?= h($r['spesifikasi'])?>
+                        <?= h(qaMeasurementDisplayText($r['spesifikasi']))?>
                     </td>
                                     <td>
                         <b>
@@ -1452,7 +1458,7 @@ if (!$calendarRow || !(int)$calendarRow['jumlah']): ?>
                         </b>
                     </td>
                                     <td>
-                        <?= h($r['resolusi'])?>
+                        <?= h(qaMeasurementDisplayText($r['resolusi']))?>
                     </td>
                                     <td>
                         <?= h($r['periode'])?>

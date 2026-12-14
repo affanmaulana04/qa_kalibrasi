@@ -73,7 +73,7 @@ $nama_pemakai = $_SESSION['username'] ?? $_SESSION['userid'] ?? '';
             <div class="container-fluid">
                 <div class="navbar-header"><a class="navbar-brand" href="../../media.php"><img src="../../images/toto.png"></a></div>
                 <ul class="nav navbar-nav navbar-left">
-                    <li><a href="pemakai.php"><i class="fa fa-arrow-left"></i> Tabel Pemakai QA</a></li>
+                    <li><a href="../akses/roles.php#daftar-pemakai"><i class="fa fa-arrow-left"></i> Daftar Pemakai QA</a></li>
                 </ul>
                 <ul class="nav navbar-nav navbar-right">
                     <li><a><i class="fa fa-user"></i> <?php echo htmlspecialchars($nama_pemakai, ENT_QUOTES); ?></a></li>
@@ -95,7 +95,7 @@ $nama_pemakai = $_SESSION['username'] ?? $_SESSION['userid'] ?? '';
         <script>
             $(function() {
                 $('#batal').click(function() {
-                    location.href = 'pemakai.php';
+                    location.href = '../akses/roles.php#daftar-pemakai';
                 });
                 $('#simpan').click(function() {
                     var f = $('#formReset')[0];
@@ -109,7 +109,7 @@ $nama_pemakai = $_SESSION['username'] ?? $_SESSION['userid'] ?? '';
                             type: r.status === 'success' ? BootstrapDialog.TYPE_SUCCESS : BootstrapDialog.TYPE_DANGER,
                             message: r.message,
                             callback: function() {
-                                if (r.status === 'success') location.href = 'pemakai.php';
+                                if (r.status === 'success') location.href = '../akses/roles.php#daftar-pemakai';
                             }
                         });
                     }, 'json');

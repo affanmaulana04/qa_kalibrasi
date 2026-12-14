@@ -34,7 +34,7 @@ if ($config['give'] && !$canChooseSection && $error === '') {
     <link rel="stylesheet" href="../../../css/bootstrap.min.css">
     <link rel="stylesheet" href="../../../css/bootstrap-dialog.css">
     <link rel="stylesheet" href="../../../font-awesome-4.3.0/css/font-awesome.min.css">
-    <link rel="stylesheet" href="../../../css/qa_serah_terima.css?v=20261204-no-wait-column">
+    <link rel="stylesheet" href="../../../css/qa_serah_terima.css?v=<?= filemtime(__DIR__ . '/../../../css/qa_serah_terima.css') ?>">
 </head>
 <body>
 <nav class="navbar navbar-default navbar-fixed-top">
@@ -63,7 +63,7 @@ if ($config['give'] && !$canChooseSection && $error === '') {
             <input type="hidden" id="handover-kind" value="kalibrasi">
             <h3 id="mode-title" class="form-title"></h3>
             <p id="handover-flow" class="st-flow"></p>
-            <div id="registration-notice" class="alert alert-info" hidden>Alat baru <b>Belum Diserahkan</b>. Nomor alat sudah terdaftar; alat masuk Masterdata aktif dan jadwal kalibrasi setelah diterima Seksi.</div>
+            <div id="registration-notice" class="alert alert-info" hidden>Alat baru <b>Belum Diserahkan</b>. Selesaikan kalibrasi pertama dan persetujuan sebelum penyerahan. Alat masuk Masterdata aktif setelah diterima Seksi.</div>
             <div id="handover-tabs" class="st-tabs" role="group" aria-label="Daftar serah terima">
                 <button type="button" data-tab="process" class="btn btn-default">Proses</button>
                 <button type="button" data-tab="history" class="btn btn-default">Riwayat</button>
@@ -104,10 +104,6 @@ if ($config['give'] && !$canChooseSection && $error === '') {
                         <p class="st-empty text-muted">Pilih seksi terlebih dahulu.</p>
                     </div>
                 </div>
-                <div class="form-group">
-                    <label for="note">Keterangan</label>
-                    <textarea id="note" class="form-control" rows="2" maxlength="2000"></textarea>
-                </div>
                 <button id="submit" class="btn btn-primary" disabled>Serahkan ke QA (0 alat)</button>
                 <hr>
             </div>
@@ -130,6 +126,6 @@ if ($config['give'] && !$canChooseSection && $error === '') {
 <script src="../../../js/jquery.js"></script>
 <script src="../../../js/bootstrap.min.js"></script>
 <script src="../../../js/bootstrap-dialog.js"></script>
-<script src="../../../js/qa_serah_terima.js?v=20261207-print-button-footer"></script>
+<script src="../../../js/qa_serah_terima.js?v=<?= filemtime(__DIR__ . '/../../../js/qa_serah_terima.js') ?>"></script>
 </body>
 </html>

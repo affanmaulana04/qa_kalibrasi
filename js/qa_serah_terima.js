@@ -158,7 +158,7 @@
             if (version === requestVersion) {
                 tools = rows;
                 listMessage = registration
-                    ? 'Tidak ada alat yang belum diserahkan pada akses seksi Anda.'
+                    ? 'Tidak ada alat siap diserahkan. Alat registrasi manual harus menyelesaikan kalibrasi pertama dan persetujuan terlebih dahulu.'
                     : 'Belum ada alat aktif pada seksi ini.';
                 renderPicker();
             }
@@ -232,8 +232,20 @@
             });
             preview.append(list);
         }
+        var notePicker = $('<div class="st-note-picker">');
+        notePicker.append('<div class="st-note-header"><span>Nomor / Nama Alat</span><span>Keterangan (opsional)</span></div>');
+        selection.forEach(function (number) {
+            var tool = tools.filter(function (item) { return key(item) === number; })[0];
+            var row = $('<div class="st-note-row">');
+            row.append($('<div class="st-note-tool">').append($('<strong>').text(tool ? tool.no_part : number), $('<div>').text(tool ? tool.nama_part : '')));
+            row.append($('<textarea class="form-control st-item-note" rows="2" maxlength="2000" placeholder="Keterangan opsional...">').attr('data-no-alat', number).attr('aria-label', 'Keterangan ' + number));
+            notePicker.append(row);
+        });
+        preview.append(notePicker);
         BootstrapDialog.confirm({
             title: 'Konfirmasi Penyerahan Alat',
+            btnCancelLabel: 'Tutup',
+            btnOKLabel: 'Konfirmasi',
             message: preview,
             callback: function (yes) {
                 if (!yes || busy) return;
@@ -242,7 +254,7 @@
                     .prop('disabled', true);
                 request('create', {
                     jenis: kind(), seksi: registration ? '' : $('#section').val(),
-                    numbers: selection, note: $('#note').val()
+                    numbers: selection, notes: JSON.stringify(notePicker.find('.st-item-note').map(function () { return {no_alat: $(this).attr('data-no-alat'), keterangan: $(this).val()}; }).get())
                 }, function (data) {
                     chosen = Object.create(null);
                     selectedTab = 'process';
@@ -281,7 +293,7 @@
                     } else notify('Dokumen ' + data.nomor + ' dibuat. Menunggu penerimaan fisik oleh QA.');
                 });
             }
-        });
+        }).setSize(BootstrapDialog.SIZE_WIDE);
     });
     function date(value) {
         if (!value) { return '-'; }
@@ -308,6 +320,7 @@
             counts[item.status] = (counts[item.status] || 0) + 1;
         });
         row.append($('<td>').append($('<strong>').text(doc.nomor), $('<div class="st-document-kind">').text(doc.jenis === 'registrasi' ? 'Registrasi · QA → Seksi' : '')));
+        if (doc.alasan_luar_jadwal) row.find('td').first().append($('<div class="st-document-kind">').text('Di Luar Jadwal: ' + doc.alasan_luar_jadwal));
         row.append($('<td class="st-report-date">').text(date(doc.dibuat_at)));
         row.append($('<td>').text(doc.seksi));
         row.append($('<td class="text-center">').text(doc.items.length));
@@ -440,11 +453,30 @@
         var content = $('<div>').append($('<p>').text(doc.nomor + ' · ' + doc.seksi));
         var selectAll = $('<input type="checkbox" checked>');
         content.append($('<label class="st-all">').append(selectAll, document.createTextNode(' Pilih semua alat pada tahap ini')));
-        var picker = $('<div class="st-list st-action-picker">');
+        var picker = $('<div class="st-note-picker st-action-picker">');
+        var canEditNotes = actionKey === 'return';
+        picker.toggleClass('st-checkbox-picker', !canEditNotes);
+        if (canEditNotes) {
+            picker.append('<div class="st-note-header"><span>Nomor / Nama Alat</span><span>Keterangan (opsional)</span></div>');
+        }
         eligible.forEach(function (item) {
-            picker.append($('<label class="st-row">')
+            var row = $('<div class="st-note-row">');
+            var nonOk = canEditNotes && item.calibration_non_ok;
+            var itemNumber = $('<strong>').text(item.no_alat).toggleClass('text-danger', !!nonOk);
+            row.append($('<label class="st-note-tool">')
                 .append($('<input type="checkbox" class="st-action-item" checked>').val(item.id))
-                .append($('<span>').text(item.no_alat + ' — ' + item.nama_alat)));
+                .append($('<span>').append(itemNumber, $('<span class="st-note-name">').text(item.nama_alat))));
+            if (canEditNotes) {
+                var initialNote = item.keterangan || '';
+                if (nonOk) {
+                    var conditionNote = 'Kondisi alat (' + item.calibration_status + ')';
+                    if (initialNote === item.calibration_status) initialNote = '';
+                    else if (initialNote.indexOf(item.calibration_status + ' · ') === 0) initialNote = initialNote.slice(item.calibration_status.length + 3);
+                    if (initialNote.toUpperCase().indexOf(conditionNote.toUpperCase()) < 0) initialNote = conditionNote + (initialNote ? ' · ' + initialNote : '');
+                }
+                row.append($('<textarea class="form-control st-item-note" rows="2" maxlength="2000" placeholder="Keterangan opsional...">').attr('data-item-id', item.id).attr('aria-label', 'Keterangan ' + item.no_alat).val(initialNote));
+            }
+            picker.append(row);
         });
         selectAll.on('change', function () {
             picker.find('input').prop('checked', this.checked);
@@ -460,6 +492,7 @@
         }
         BootstrapDialog.show({
             title: action.label,
+            size: BootstrapDialog.SIZE_WIDE,
             message: content,
             buttons: [{label: 'Tutup', action: function (dialog) { dialog.close(); }}, {
                 label: 'Konfirmasi', cssClass: 'btn-primary', action: function (dialog) {
@@ -473,13 +506,24 @@
                         notify('Pilih minimal satu alat untuk diproses.');
                         return;
                     }
+                    if (canEditNotes) {
+                        var missing = eligible.filter(function (item) { return selected.indexOf(String(item.id)) >= 0 && item.calibration_ready === false; });
+                        if (missing.length) {
+                            notify('No. alat ' + missing.map(function (item) { return item.no_alat; }).join(', ') + ' belum dilakukan kalibrasi pada serah terima ini atau hasil terakhir ditolak.');
+                            return;
+                        }
+                    }
                     if (actionKey.indexOf('cancel') === 0 && !reason.val().trim()) {
                         reason.focus();
                         return;
                     }
                     busy = true;
                     dialog.close();
-                    request(actionKey === 'cancel-registration' ? 'cancel' : actionKey, {id: doc.id, items: selected, reason: reason.val()}, function () {
+                    var payload = {id: doc.id, items: selected, reason: reason.val()};
+                    if (canEditNotes) {
+                        payload.notes = JSON.stringify(picker.find('.st-action-item:checked').map(function () { return {id: this.value, keterangan: $(this).closest('.st-note-row').find('.st-item-note').val()}; }).get());
+                    }
+                    request(actionKey === 'cancel-registration' ? 'cancel' : actionKey, payload, function () {
                         loadDocuments();
                         loadTools();
                     });

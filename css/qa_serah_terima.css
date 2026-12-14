@@ -156,7 +156,38 @@ body {
 .st-registration-table .st-tool-name { font-size: 12px; }
 #selected-summary { font-size: 12px; margin-top: 4px; }
 #registration-pending { border-top: 1px solid #ddd; padding-top: 16px; margin-top: 10px; }
-#registration-pending summary { font-weight: 700; cursor: pointer; padding: 10px 0; }
+#registration-pending summary { display: flex; align-items: center; gap: 6px; list-style: none; font-weight: 700; cursor: pointer; padding: 10px 0; }
+#registration-pending summary::-webkit-details-marker { display: none; }
+#registration-pending summary::after {
+    content: '';
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin: -4px 4px 0 8px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    flex-shrink: 0;
+}
+#registration-pending[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
 #registration-pending-host { margin-top: 12px; }
 .st-letter-preview li { margin: 8px 0; }
+.st-note-picker { border: 1px solid #ddd; border-radius: 4px; overflow: hidden; margin-top: 14px; }
+.st-note-picker.st-action-picker {
+    max-height: min(45vh, 420px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.st-action-picker .st-note-header { position: sticky; top: 0; z-index: 1; }
+.st-note-row, .st-note-header { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 18px; padding: 14px; align-items: center; }
+.st-note-header { background: #f3f6fa; font-weight: 600; }
+.st-note-row { border-top: 1px solid #ddd; }
+.st-note-tool { margin: 0; display: flex; gap: 10px; align-items: flex-start; overflow-wrap: anywhere; }
+.st-note-tool:not(label) { display: block; }
+.st-note-tool input { margin-top: 4px; flex-shrink: 0; }
+.st-note-name { display: block; color: #667789; margin-top: 4px; font-weight: normal; }
+.st-item-note { width: 100%; resize: vertical; font-weight: normal; }
+.st-checkbox-picker .st-note-row { grid-template-columns: minmax(0,1fr); }
+@media(max-width:600px) { .st-note-row { grid-template-columns: 1fr; gap: 10px; } }
 @media(max-width:650px) { .st-mode-cards { grid-template-columns: 1fr; } .st-mode-card { padding: 16px; } .st-mode-card.active { padding: 15px; } }

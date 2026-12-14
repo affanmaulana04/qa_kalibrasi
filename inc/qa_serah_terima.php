@@ -34,7 +34,7 @@ function stDate($value) {
 function stSections() {
     global $konek;
     if (qaRbacIsAdmin($konek)) {
-        return array_column(stQuery("SELECT DISTINCT TRIM(seksi_pemilik) nama FROM qa_part WHERE TRIM(seksi_pemilik)<>'' ORDER BY nama"), 'nama');
+        return qaSectionNames($konek);
     }
     return qaSeksiAkses($konek);
 }
@@ -44,7 +44,7 @@ function stCanChooseSection() {
 }
 function stOwnerSection($requested = '') {
     global $konek;
-    $requested = trim((string)$requested);
+    $requested = qaCanonicalSectionName($konek, $requested);
     if (stCanChooseSection()) {
         stRequireSection($requested);
         return $requested;
@@ -96,6 +96,7 @@ function stDocument($id) {
         throw new RuntimeException('Dokumen tidak ditemukan.');
     }
     stRequireSection($rows[0]['seksi']);
+    $rows[0]['nomor'] = stDocumentNumberLabel($rows[0]['nomor']);
     return $rows[0];
 }
 function stActor() {

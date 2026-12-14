@@ -1,4 +1,16 @@
 <?php
+/** Optional actual date; submission and approval timestamps remain unchanged. */
+function qaTanggalKalibrasiAktual($value, string $today): string {
+    if (!is_string($value)) throw new InvalidArgumentException('Tanggal kalibrasi tidak valid.');
+    $value = trim($value);
+    if ($value === '') return $today;
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+    if (!$date || $date->format('Y-m-d') !== $value || $value < '1000-01-01' || $value > $today) {
+        throw new InvalidArgumentException('Tanggal kalibrasi harus tanggal yang valid dan tidak boleh melebihi hari ini.');
+    }
+    return $value;
+}
+
 /** Tanggal jatuh tempo = tanggal aktual + periode hari; tanggal efektif digeser H+ hingga hari kerja. */
 function qaJadwalEfektif($db, $tanggal, $periode = 0) {
     $date = DateTimeImmutable::createFromFormat('!Y-m-d', substr((string)$tanggal, 0, 10));

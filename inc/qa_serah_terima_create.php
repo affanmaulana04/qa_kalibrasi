@@ -1,10 +1,38 @@
 <?php
+require_once __DIR__ . '/qa_registration_flow.php';
+require_once __DIR__ . '/qa_section_identity.php';
+function stItemNotes($raw, $keyField, array $selected) {
+    if (!is_string($raw) || strlen($raw) > 1000000) throw new RuntimeException('Keterangan alat tidak valid.');
+    $rows = json_decode($raw, true);
+    if (!is_array($rows) || count($rows) > count($selected)) throw new RuntimeException('Keterangan alat tidak sesuai pilihan.');
+    $notes = [];
+    $allowed = array_map('strval', $selected);
+    foreach ($rows as $row) {
+        if (!is_array($row) || !is_scalar($row[$keyField] ?? null) || !is_string($row['keterangan'] ?? null)) throw new RuntimeException('Keterangan alat tidak valid.');
+        $key = trim((string)$row[$keyField]);
+        if ($keyField === 'no_alat') $key = strtoupper($key);
+        if (!in_array($key, $allowed, true) || array_key_exists($key, $notes) || strlen($row['keterangan']) > 2000) throw new RuntimeException('Keterangan alat tidak sesuai pilihan atau melebihi 2000 karakter.');
+        $notes[$key] = trim($row['keterangan']);
+    }
+    return $notes;
+}
+
+// Caller holds WRITE locks on qa_st_dokumen and qa_st_item.
+function stReleaseCancelledNumbers() {
+    stQuery("UPDATE qa_st_dokumen
+        JOIN (SELECT dokumen_id FROM qa_st_item GROUP BY dokumen_id
+              HAVING COUNT(*)>0 AND SUM(status<>'DIBATALKAN')=0) cancelled
+          ON cancelled.dokumen_id=qa_st_dokumen.id
+        SET nomor=CONCAT('BATAL-',qa_st_dokumen.id)
+        WHERE nomor NOT LIKE 'BATAL-%'");
+}
+
 // Called only after authorization and the MyISAM table lock in the handover API.
-function stCreateDocuments($kind, $section, $numbers, $note, $accessSql) {
+function stCreateDocuments($kind, $section, $numbers, $note, $accessSql, array $notes = []) {
     global $konek;
 
     $availability = $kind === 'registrasi'
-        ? "qa_part.status_penyerahan='HOLD_QA'"
+        ? "qa_part.status_penyerahan='HOLD_QA' AND (" . qaRegistrationReadySql('qa_part.no_part') . ')'
         : "qa_part.status_penyerahan='DITERIMA_SEKSI' AND LOWER(qa_part.status)='aktif'";
     $groups = [];
 
@@ -28,7 +56,7 @@ function stCreateDocuments($kind, $section, $numbers, $note, $accessSql) {
             throw new RuntimeException('Alat ' . $number . ' tidak tersedia atau di luar akses seksi.');
         }
         $tool = $rows[0];
-        $owner = trim((string)$tool['seksi_pemilik']);
+        $owner = qaCanonicalSectionName($konek, $tool['seksi_pemilik']);
         if ($owner === '' || ($section !== '' && strcasecmp($owner, $section) !== 0)) {
             throw new RuntimeException('Seksi alat ' . $number . ' tidak sesuai pilihan.');
         }
@@ -43,21 +71,25 @@ function stCreateDocuments($kind, $section, $numbers, $note, $accessSql) {
     $year = date('Y');
     $months = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
     $month = $months[(int)date('n')];
-    $sequence = stQuery(
-        "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(nomor,'/',1) AS UNSIGNED)),0) jumlah
-         FROM qa_st_dokumen WHERE YEAR(dibuat_at)=?",
-        [$year]
-    );
-    $seq = (int)$sequence[0]['jumlah'];
+    stReleaseCancelledNumbers();
+    $used = [];
+    foreach (stQuery('SELECT nomor FROM qa_st_dokumen WHERE YEAR(dibuat_at)=?', [$year]) as $document) {
+        if (preg_match('~^([1-9][0-9]*)/ST/(?:KALIBRASI|REGISTRASI)/[IVX]+/' . $year . '$~D', $document['nomor'], $match)) {
+            $used[(int)$match[1]] = true;
+        }
+    }
+    $seq = 1;
     $created = [];
     $createdIds = [];
 
     try {
         foreach ($groups as $group) {
-            $nomor = (++$seq) . '/ST/' . strtoupper($kind) . '/' . $month . '/' . $year;
+            while (isset($used[$seq])) $seq++;
+            $used[$seq] = true;
+            $nomor = $seq . '/ST/' . strtoupper($kind) . '/' . $month . '/' . $year;
             stQuery(
-                'INSERT INTO qa_st_dokumen (nomor,seksi,pemberi,dibuat_at,jenis) VALUES (?,?,?,NOW(),?)',
-                [$nomor, $group['seksi'], stActor(), $kind]
+                'INSERT INTO qa_st_dokumen (nomor,seksi,pemberi,dibuat_at,jenis,seksi_master_id) VALUES (?,?,?,NOW(),?,?)',
+                [$nomor, $group['seksi'], stActor(), $kind, qaResolveSection($konek, $group['seksi'])['id'] ?? null]
             );
             $id = mysqli_insert_id($konek);
             $createdIds[] = $id;
@@ -68,7 +100,7 @@ function stCreateDocuments($kind, $section, $numbers, $note, $accessSql) {
                      VALUES (?,?,?,?,?,?,?,?)',
                     [
                         $id, $tool['no_part'], $tool['nama_part'],
-                        (string)$tool['spesifikasi'], (string)$tool['merk'], $note,
+                        (string)$tool['spesifikasi'], (string)$tool['merk'], $notes[strtoupper(trim($tool['no_part']))] ?? $note,
                         strtoupper(trim($tool['no_part'])),
                         $kind === 'registrasi' ? 'MENUNGGU_SEKSI' : 'MENUNGGU_QA'
                     ]

@@ -19,7 +19,14 @@ $is_admin = ($status_admin == 'Y' || $status_admin == '1' || $role_session == 'a
 mysqli_query($konek, "CREATE TABLE IF NOT EXISTS qa_kls (id INT AUTO_INCREMENT PRIMARY KEY, nama_kelas VARCHAR(50) NOT NULL UNIQUE)");
 mysqli_query($konek, "INSERT IGNORE INTO qa_kls (nama_kelas) VALUES ('KLS 1'), ('KLS 2'), ('KLS 3')");
 mysqli_query($konek, "CREATE TABLE IF NOT EXISTS qa_seksi_master (id INT AUTO_INCREMENT PRIMARY KEY, nama_seksi VARCHAR(100) NOT NULL UNIQUE)");
-mysqli_query($konek, "INSERT IGNORE INTO qa_seksi_master (nama_seksi) VALUES ('WH'), ('GA'), ('INJ'), ('QC'), ('MO'), ('TECH'), ('QA'), ('Maintenance')");
+foreach (['WH','GA','INJ','QC','MO','TECH','QA','Maintenance'] as $defaultSection) {
+    if (qaResolveSection($konek, $defaultSection)) continue;
+    $seedSection = $konek->prepare('INSERT IGNORE INTO qa_seksi_master (nama_seksi) VALUES (?)');
+    $seedSection->bind_param('s', $defaultSection);
+    $seedSection->execute();
+    $seedSection->close();
+    qaSectionIdentityRows($konek, true);
+}
 
 $q_seksi = mysqli_query($konek, "SELECT * FROM qa_seksi_master WHERE " . qaSeksiSql($konek, 'nama_seksi') . " ORDER BY nama_seksi ASC");
 ?>
@@ -60,31 +67,6 @@ $q_seksi = mysqli_query($konek, "SELECT * FROM qa_seksi_master WHERE " . qaSeksi
             .btn-validasi:hover {
                 background-color: #0d1e33;
                 color: white;
-            }
-            .navbar-default .navbar-nav > li > a.qa-report-button {
-                display: flex;
-                align-items: center;
-                gap: 9px;
-                margin: 6px 10px;
-                padding: 9px 16px;
-                border: 1px solid #174b87;
-                border-radius: 6px;
-                background: #1e5aa0;
-                color: #fff;
-                font-weight: bold;
-                box-shadow: 0 3px 7px rgba(30,90,160,.22);
-            }
-            .navbar-default .navbar-nav > li > a.qa-report-button:hover,
-        .navbar-default .navbar-nav > li > a.qa-report-button:focus {
-                background: #174579;
-                color: #fff;
-            }
-            .navbar-default .navbar-nav > li > a.qa-report-button:focus-visible {
-                outline: 3px solid #1e5aa0;
-                outline-offset: 3px;
-            }
-            .qa-report-button .fa {
-                font-size: 18px;
             }
             .hidden-form-section {
                 display: none;
@@ -381,7 +363,7 @@ $q_seksi = mysqli_query($konek, "SELECT * FROM qa_seksi_master WHERE " . qaSeksi
                     </ul>
                     <ul class="nav navbar-nav navbar-right">
                     <?php if (qaRbacCan($konek, 'laporan_hasil')): ?>
-                    <li><a href="../laporan_hasil/laporan_hasil_kalibrasi.php" class="qa-report-button"><i class="fa fa-print" aria-hidden="true"></i> Laporan Kalibrasi Multi-Alat</a></li>
+                    <li><a href="../laporan_hasil/laporan_hasil_kalibrasi.php" style="padding-top: 10px; padding-bottom: 10px;"><button class="btn btn-default btn-sm" style="font-weight: bold; border: 1px solid #ccc; color:#333;"><i class="fa fa-print" aria-hidden="true"></i> Laporan Kalibrasi Multi-Alat</button></a></li>
                     <?php endif; ?>
                     <?php if (qaRbacCan($konek, 'masterdata')): ?>
                     <li><a href="../masterdata/masterdata.php" style="padding-top: 10px; padding-bottom: 10px;"><button class="btn btn-default btn-sm" style="font-weight: bold; border: 1px solid #ccc; color:#333;"><i class="fa fa-database"></i> Master Data</button></a></li>
@@ -552,6 +534,7 @@ $q_seksi = mysqli_query($konek, "SELECT * FROM qa_seksi_master WHERE " . qaSeksi
                                 </div>
                                 <div class="form-group col-md-6 col-sm-12"><label for="qa_pelaksana_kalibrasi" style="display:block;">Pelaksana Kalibrasi <span class="text-danger">*</span></label><select id="qa_pelaksana_kalibrasi" class="form-control"><option value="">-- Pilih Pelaksana --</option><option value="INTERNAL">Internal</option><option value="EXTERNAL">External</option></select></div>
                                 <div class="form-group col-md-6 col-sm-12" ><label style="display:block;">Keputusan (Status Final) <span class="text-danger">*</span></label><select id="qa_status_final" class="form-control" style="font-weight:bold; font-size:16px;"><option value="">-- Pilih Status --</option><option value="OK">OK</option><option value="NOT GOOD">NOT GOOD</option><option value="RUSAK">RUSAK</option><option value="RUSAK VISUAL">RUSAK VISUAL</option><option value="DISCONTINUE">DISCONTINUE</option><option value="DITARIK TECHNICAL">DITARIK TECHNICAL</option></select></div>
+                                <div class="form-group col-md-6 col-sm-12"><label for="qa_tanggal_kalibrasi">Tanggal Kalibrasi Aktual (Opsional)</label><input type="date" id="qa_tanggal_kalibrasi" class="form-control" max="<?= date('Y-m-d') ?>"><small class="text-muted">Kosongkan untuk hari ini. Jadwal berikutnya dihitung dari tanggal kalibrasi ini.</small></div>
                                 <div class="form-group col-md-6 col-sm-12" ><label style="display:block;">Keterangan Tambahan</label><input type="text" id="qa_keterangan" class="form-control" placeholder="Catatan opsional..."></div>
                             </div>
                             <div class="row qa-visual-evidence" id="qa-visual-evidence" style="display:none;">
@@ -619,6 +602,7 @@ $q_seksi = mysqli_query($konek, "SELECT * FROM qa_seksi_master WHERE " . qaSeksi
                                         <option value="AD">Format AD - Barrel Temperature</option>
                                         <option value="AE">Format AE - Kalibrasi External</option>
                                         <option value="AF">Format AF - Penggaris Siku</option>
+                                        <option value="AG">Format AG - Display Timer</option>
                                     </select>
                                     <button type="button" id="btn-lanjut-format" class="btn btn-warning btn-block" style="margin-top:15px; font-weight:bold; font-size: 16px; height: 50px;">Lanjut Registrasi <i class="fa fa-arrow-right"></i></button>
                                 </div>
@@ -973,8 +957,11 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         },
                         success: function(res) {
                             if (res.status === 'success') {
-                                $('<option value="' + newSeksi + '">' + newSeksi + '</option>').insertBefore('#reg_seksi option[value="tambah"]');
-                                $('#reg_seksi').val(newSeksi);
+                                const canonicalSection = res.nama_seksi || newSeksi;
+                                if (!$('#reg_seksi option').filter(function() { return this.value === canonicalSection; }).length) {
+                                    $('<option>').val(canonicalSection).text(canonicalSection).insertBefore('#reg_seksi option[value="tambah"]');
+                                }
+                                $('#reg_seksi').val(canonicalSection);
                                 $('#group_seksi_custom').slideUp().find('input').val('');
                             } else {
                                 BootstrapDialog.alert(res.message);
@@ -2159,6 +2146,15 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             $('#container_btn_bagian, #btn_add_reg_row').hide();
                             return;
                         }
+                        if (format === 'J') {
+                            const row = (presetRows && presetRows[0]) || {};
+                            $('#tabel_reg_standar thead').html('<tr><th>Spesifikasi</th><th>Spesifikasi Alat / Part Verifikasi</th></tr>');
+                            $('#body_reg_standar').html('<tr><td><input type="text" class="form-control qa-reg-field" data-key="spesifikasi" value="' + qaEsc(row.spesifikasi ?? '') + '"></td>' +
+                                '<td><input type="text" class="form-control qa-reg-field" data-key="spesifikasi_alat_verifikasi" value="' + qaEsc(row.spesifikasi_alat_verifikasi ?? '') + '"></td></tr>');
+                            $('#tabel_reg_standar').data('qa-format', format);
+                            $('#container_btn_bagian, #btn_add_reg_row').hide();
+                            return;
+                        }
                         const sc = qaRegSchema(format);
                         let rows = (presetRows && presetRows.length) ? presetRows : sc.rows;
                         if (format === 'AC' || format === 'AD') {
@@ -3257,7 +3253,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             status_final: statusQA,
                             keputusan: statusQA,
                             kode_warna: $('#qa_kode_warna').val() || (statusQA ? statusQA.kode_warna : '') || '',
-                            tanggal_periksa: "<?php echo date('Y-m-d'); ?>",
+                            tanggal_periksa: (res && res.tanggal_periksa) || $('#qa_tanggal_kalibrasi').val() || "<?php echo date('Y-m-d'); ?>",
                             jadwal_berikutnya: statusQA === 'OK' ? (res ? res.jadwal_selanjutnya : null) : null,
                             petugas: $('#qa_petugas').val(),
                             keterangan: $('#qa_keterangan').val(),
@@ -3277,7 +3273,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             no_gambar: ['O', 'P'].includes(String(format).toUpperCase()) ? $('#qa_no_gambar').val() : '',
                             no_laporan: res && (res.no_laporan || res.no_pengecekan) ? (res.no_laporan || res.no_pengecekan) : '',
                             nomor_pengecekan: res && (res.no_pengecekan || res.no_laporan) ? (res.no_pengecekan || res.no_laporan) : '',
-                            tanggal_pengecekan: "<?php echo date('Y-m-d'); ?>",
+                            tanggal_pengecekan: (res && res.tanggal_periksa) || $('#qa_tanggal_kalibrasi').val() || "<?php echo date('Y-m-d'); ?>",
                             periode_berikutnya: statusQA === 'OK' ? (res ? res.jadwal_selanjutnya : null) : null,
                             operator: $('#qa_petugas').val(),
                             seksi_qa: 'QA',
@@ -3517,7 +3513,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         else $unitGroup.insertAfter($('#qa_trace').closest('.form-group'));
                         $('#qa-visual-evidence').toggle(visual);
                         $('#qa-external-evidence').toggle(external);
-                        ['#qa_jenis_laporan', '#qa_status_final', '#qa_keterangan'].forEach(function(selector) {
+                        ['#qa_jenis_laporan', '#qa_status_final', '#qa_keterangan', '#qa_tanggal_kalibrasi'].forEach(function(selector) {
                             $(selector).closest('.form-group').toggleClass('qa-visual-kept', visual || external);
                         });
                         $('#qa_pelaksana_kalibrasi').closest('.form-group').toggleClass('qa-visual-kept', external);
@@ -3680,9 +3676,15 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         $('#qa_hasil_json').val(jsonHasil);
                         const send = function() {
                             const btn = $('#btn-simpan-qa');
+                            const actualDate = $('#qa_tanggal_kalibrasi')[0];
+                            if (!actualDate.checkValidity()) {
+                                actualDate.reportValidity();
+                                return;
+                            }
                             btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Menyimpan...');
                             const data = {
                                 no_part: $('#qa_nomor_alat').val(),
+                                tanggal_kalibrasi: $('#qa_tanggal_kalibrasi').val(),
                                 status_qa: statusQA,
                                 jenis_laporan: jenisLaporan,
                                 badan_kalibrasi: $('#qa_ae_badan').val(),
@@ -3798,9 +3800,9 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         if (!res || !res.registration_hold) return false;
                         $('#form-registrasi, #form-update-kalibrasi').hide();
                         $('#nomor_alat').prop('disabled', false);
-                        BootstrapDialog.show({title: 'Registrasi Berhasil · Hold di QA', message: $('<div>').text(res.message), buttons: [
+                        BootstrapDialog.show({title: 'Registrasi Berhasil · Kalibrasi Pertama', message: $('<div>').text(res.message), buttons: [
                             {label: 'Tutup', action: function (dialog) { dialog.close(); }},
-                            {label: 'Penyerahan Alat Registrasi', cssClass: 'btn-primary', action: function () { window.location.href = '../serah_terima/serah_terima.php?jenis=registrasi'; }}
+                            {label: 'Input Kalibrasi Pertama', cssClass: 'btn-primary', action: function (dialog) { dialog.close(); $('#nomor_alat').val((res.print_data || {}).no_part || $('#reg_nomor_alat').val()).prop('disabled', false); $('#btn-cek').trigger('click'); }}
                         ]});
                         return true;
                     }
@@ -3818,12 +3820,12 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         qaClearCertificate();
                         $('.hidden-form-section').stop(true, true).hide();
                         $('#form-update-kalibrasi').removeClass('qa-readonly qa-visual-mode');
-                        $('#qa-archive-banner, #btnRestoreArchived, #qa-mig-info').remove();
+                        $('#qa-archive-banner, #btnRestoreArchived, #qa-mig-info, #qa-first-calibration-info').remove();
                         $('#qa-visual-gallery').empty().hide();
                         $('#qa-detail-actions').empty().show();
                         $('#tabel-gabungan tbody').empty();
                         $('#tabel_input_kalibrasi').find('thead, tbody').empty();
-                        $('#qa_nomor_alat, #qa_format_alat, #qa_status_final, #qa_pelaksana_kalibrasi, #qa_keterangan').val('');
+                        $('#qa_nomor_alat, #qa_format_alat, #qa_status_final, #qa_pelaksana_kalibrasi, #qa_keterangan, #qa_tanggal_kalibrasi').val('');
                         $('#qa_pelaksana_kalibrasi, #qa_status_final option[value="RUSAK VISUAL"]').prop('disabled', false);
                         $('#qa-visual-evidence, #qa-external-evidence').hide();
                         $('#reg_nomor_alat, #reg_foto_alat').val('');
@@ -3879,6 +3881,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                     qaToggleVisualRusak();
                                     $('#qa-visual-gallery').empty().hide();
                                     $('#qa-archive-banner, #btnRestoreArchived').remove();
+                                    $('#qa-first-calibration-info').remove();
+                                    $('#qa_tanggal_kalibrasi').val('');
                                     $('#qa-detail-actions').show();
                                     if (res.is_hold) {
                                         $('#form-update-kalibrasi, #form-registrasi, #hasil-cek').hide();
@@ -3949,7 +3953,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                             $('#btn-lanjut-format').trigger('click');
                                             $('#btn-simpan-alat').html('<i class="fa fa-lock"></i> Simpan & Kunci Standar');
                                             if (!$('#qa-mig-info').length) {
-                                                $('#section-form-registrasi').prepend('<div id="qa-mig-info" class="alert alert-info"><strong>Alat hasil migrasi:</strong> lengkapi titik standar satu kali. Header/footer sudah berasal dari Excel. Setelah disimpan, standar terkunci.</div>');
+                                                $('#section-form-registrasi').prepend('<div id="qa-mig-info" class="alert alert-info"><strong>Alat hasil migrasi:</strong> lengkapi titik standar satu kali. Header/footer sudah berasal dari Excel.</div>');
                                             }
                                             return;
                                         }
@@ -3961,6 +3965,20 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                         qaRenderUpdateEditor(alat, history);
                                         $('#nomor_alat').prop('disabled', true);
                                         $('#form-update-kalibrasi').slideDown();
+                                        $('#qa-first-calibration-info').remove();
+                                        if (alat.registration_first_state) {
+                                            const state = alat.registration_first_state;
+                                            const messages = {
+                                                belum_kalibrasi: 'Alat baru belum diserahkan. Isi hasil kalibrasi pertama, lalu ajukan validasi sebelum penyerahan ke Seksi.',
+                                                ditolak: 'Hasil kalibrasi pertama ditolak. Perbaiki dan ajukan kembali untuk validasi.',
+                                                menunggu_validasi: 'Hasil kalibrasi pertama menunggu validasi Pemeriksa/Penyetuju.',
+                                                siap_diserahkan: 'Kalibrasi pertama sudah disetujui. Alat siap diserahkan ke Seksi melalui Penyerahan Alat Registrasi.'
+                                            };
+                                            const banner = $('<div id="qa-first-calibration-info" class="alert alert-info">').text(messages[state] || 'Alat belum diserahkan ke Seksi.');
+                                            if (state === 'siap_diserahkan') banner.append(' ', $('<a class="btn btn-primary btn-sm">').attr('href', '../serah_terima/serah_terima.php?jenis=registrasi').text('Penyerahan Alat Registrasi'));
+                                            $('#form-update-kalibrasi').before(banner);
+                                            if (['menunggu_validasi','siap_diserahkan'].includes(state)) $('#form-update-kalibrasi').stop(true,true).hide();
+                                        }
                                     } else {
                                         const openReg = function() {
                                             $('#nomor_alat').prop('disabled', true);
@@ -4327,6 +4345,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                                 ]);
                             case 'AD':
                                 return n(['display', 'setting', 'alat_std'], ['Display', 'Setting (SV)', 'Alat STD (PV)'], [{display: '', setting: '', alat_std: ''}]);
+                            case 'AG':
+                                return n(['bagian', 'standar'], ['Bagian', 'Nilai yang Ditentukan'], ['INJECT TIME', 'COOLING TIME'].flatMap(bagian => Array.from({length: 3}, () => ({bagian, standar: ''}))));
                             case 'AF':
                                 return n(['bagian', 'standar'], ['Bagian', 'Standar'], [
                                     {bagian: 'PENGGARIS', standar: ''},
@@ -4459,9 +4479,11 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         if (!['A', 'B', 'C', 'D', 'E', 'G', 'K', 'L', 'M', 'N', 'S', 'T', 'U', 'V', 'W', 'X', 'Z', 'AA', 'AB'].includes(format)) qaCommonGroup('#reg_toleransi').hide();
                         if (!['B', 'C', 'E', 'F', 'G', 'L', 'M', 'N', 'O', 'U', 'V', 'X', 'S', 'Z', 'AA', 'AB'].includes(format)) qaCommonGroup('#reg_satuan').hide();
                         if (['Y', 'M'].includes(format)) qaCommonGroup('#reg_toleransi').hide();
+                        if (format === 'AG') ['#reg_resolusi', '#reg_toleransi', '#reg_satuan'].forEach(x => qaCommonGroup(x).show());
                         if (format === 'AF') {
                             ['#reg_resolusi', '#reg_toleransi', '#reg_satuan'].forEach(x => qaCommonGroup(x).show());
                         }
+                        if (format === 'AC') qaCommonGroup('#reg_toleransi').show();
                         if (format === 'AD') ['#reg_resolusi', '#reg_toleransi', '#reg_satuan'].forEach(x => qaCommonGroup(x).show());
                         if (format === 'AE') {
                             qaCommonGroup('#reg_resolusi').show();
@@ -4512,6 +4534,11 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                         // FORMAT W UPDATE V3 - TAMPILKAN RESOLUSI + STANDAR TOLERANSI AGAR SNAPSHOT PRINT TERISI
                         if (!['C', 'D', 'E', 'F', 'G', 'K', 'L', 'M', 'N', 'R', 'U', 'V', 'W', 'X', 'Y', 'S', 'Z', 'AA', 'AB'].includes(format)) qaCommonGroup('#qa_resolusi').hide();
                         if (!['A', 'B', 'C', 'D', 'E', 'F', 'G', 'K', 'L', 'M', 'N', 'S', 'T', 'U', 'W', 'X', 'Z', 'AA', 'AB'].includes(format)) qaCommonGroup('#qa_toleransi').hide();
+                        if (format === 'AG') {
+                            ['#qa_resolusi', '#qa_toleransi'].forEach(x => qaCommonGroup(x).show());
+                            ['#qa_ketidakpastian', '#qa_confidence'].forEach(x => qaCommonGroup(x).hide());
+                        }
+                        if (format === 'AC') qaCommonGroup('#qa_toleransi').show();
                         if (format === 'AD') ['#qa_resolusi', '#qa_toleransi'].forEach(x => qaCommonGroup(x).show());
                         if (format === 'M') qaCommonGroup('#qa_toleransi').hide();
                         $('#qa_toleransi').prop('readonly', false).css('background', '');
@@ -4583,13 +4610,71 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                     qaApplyUpdateMetaVisibility = function(format) {
                         _qaOldMetaVisibility(format);
                         qaUpdateFieldVisibility(format);
+                        const isAC = String(format).toUpperCase() === 'AC';
+                        const toleranceGroup = qaCommonGroup('#qa_toleransi');
+                        if (!$('#qa-tolerance-home').length) {
+                            toleranceGroup.before('<span id="qa-tolerance-home" hidden></span>');
+                        }
+                        if (isAC || String(format).toUpperCase() === 'AG') {
+                            $('#form-update-kalibrasi .qa-qa-meta-row').first().prepend(toleranceGroup);
+                        } else {
+                            $('#qa-tolerance-home').after(toleranceGroup);
+                        }
+                        qaCommonGroup('#qa_satuan').toggle(!isAC);
+                        toleranceGroup.find('.qa_satuan_label').toggle(!isAC);
+                        toleranceGroup.find('.qa-tol-group-normal').toggleClass('input-group', !isAC);
                         $('#qa-u-update-control').toggle(String(format).toUpperCase() === 'U');
                     };
 
+                    function qaAGNumber(value) {
+                        const text = String(value ?? '').trim().replace(',', '.');
+                        return /^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : NaN;
+                    }
+                    function qaAGTolerance(value) {
+                        const text = String(value ?? '').trim().replace(',', '.').replace(/^(?:±|\+\/-)\s*/, '');
+                        const match = text.match(/^([+]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s+[a-zA-Z°%]+)?$/);
+                        return match ? Number(match[1]) : NaN;
+                    }
+                    $(document).on('click.qaAG', '.qa-ag-add,.qa-ag-remove', function() {
+                        const rows = qaCollectReg('AG');
+                        if ($(this).hasClass('qa-ag-add')) {
+                            const part = $(this).attr('data-part');
+                            if (rows.filter(r => r.bagian === part).length >= 20) return;
+                            const last = rows.map((r,i) => r.bagian === part ? i : -1).filter(i => i >= 0).pop();
+                            rows.splice(last + 1,0,{bagian:part,standar:''});
+                        } else {
+                            const i = $('#body_reg_standar .qa-ag-master-row').index($(this).closest('tr'));
+                            if (i < 0 || rows.filter(r => r.bagian === rows[i].bagian).length <= 1) return;
+                            rows.splice(i,1);
+                        }
+                        qaRenderRegTable('AG',rows);
+                    });
                     // FORMAT T REGISTER V5 - TOLERANSI DEFAULT KOSONG, TANDA +/- DIISI USER SENDIRI
                     const qaRenderRegTableACAD = qaRenderRegTable;
                     qaRenderRegTable = function(format, presetRows) {
                         format = String(format || '').toUpperCase();
+                        if (format === 'J') {
+                            qaRegVisibility(format);
+                            return qaRenderRegTableACAD(format, presetRows);
+                        }
+                        if (format === 'AG') {
+                            qaRegVisibility(format);
+                            const rows = presetRows?.length ? presetRows : qaRegSchema('AG').rows;
+                            $('#tabel_reg_standar thead').html('<tr><th style="width:60px">No</th><th>Nilai yang Ditentukan</th><th style="width:150px;white-space:nowrap;text-align:center">Aksi</th></tr>');
+                            let html = '';
+                            ['INJECT TIME', 'COOLING TIME'].forEach(part => {
+                                const entries = rows.filter(r => r.bagian === part);
+                                if (!entries.length) entries.push({bagian:part,standar:''});
+                                html += '<tr class="active"><th colspan="2">' + (part === 'INJECT TIME' ? 'Inject Time' : 'Cooling Time') + '</th><th class="text-center"><button type="button" class="btn btn-sm btn-success qa-ag-add" data-part="' + part + '">Tambah Baris</button></th></tr>';
+                                entries.forEach((r,i) => {
+                                    html += '<tr class="qa-ag-master-row"><td>' + (i+1) + '<input type="hidden" class="qa-reg-field" data-key="bagian" value="' + part + '"></td><td><input class="form-control qa-reg-field" data-key="standar" required inputmode="decimal" value="' + qaEsc(r.standar ?? '') + '"></td><td class="text-center"><button type="button" class="btn btn-sm btn-danger qa-ag-remove"' + (entries.length === 1 ? ' disabled' : '') + '>Hapus</button></td></tr>';
+                                });
+                            });
+                            $('#body_reg_standar').html(html);
+                            $('#tabel_reg_standar').data('qa-format', format);
+                            $('#container_btn_bagian').hide();
+                            return;
+                        }
                         if (format === 'U') {
                             qaRegVisibility(format);
                             const rows = presetRows && presetRows.length ? presetRows : qaRegSchema('U').rows;
@@ -5863,8 +5948,38 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             b = '';
                         points = Array.isArray(points) ? points : [];
                         qaEditablePoints = points;
+                        if (format === 'AG') {
+                            const unit = ' <span class="qa_satuan_kurung">( ' + qaEsc($('#qa_satuan').val() || currentAlatData?.satuan || '') + ' )</span>';
+                            $th.html('<tr><th>No</th><th>Nilai yang Ditentukan' + unit + '</th><th>Nilai Pengukuran' + unit + '</th><th>Selisih' + unit + '</th><th>Pertimbangan Kelulusan</th></tr>');
+                            let html = '', last = '', number = 0;
+                            points.forEach((p,i) => {
+                                if (p.bagian !== last) { last = p.bagian; number = 0; html += '<tr class="active"><th colspan="5">' + qaEsc(last === 'INJECT TIME' ? 'Inject Time' : 'Cooling Time') + '</th></tr>'; }
+                                html += '<tr class="qa-ag-result-row" data-index="' + i + '"><td>' + (++number) + '</td><td>' + qaStd(p.standar,'standar',p) + '</td><td><input class="form-control qa-update-field" data-key="hasil" inputmode="decimal" required></td><td class="qa-ag-diff"></td><td class="qa-row-status">-</td></tr>';
+                            });
+                            $tb.html(html);
+                            const calculate = function() {
+                                const tolerance = qaAGTolerance($('#qa_toleransi').val());
+                                const statuses = [];
+                                $tb.find('.qa-ag-result-row').each(function(i) {
+                                    const result = qaAGNumber($(this).find('[data-key="hasil"]').val());
+                                    const standard = qaAGNumber($(this).find('.qa-standard-input').val() ?? qaEditablePoints[i].standar);
+                                    const diff = result - standard;
+                                    const valid = Number.isFinite(diff) && Number.isFinite(tolerance);
+                                    const status = valid ? (Math.abs(diff) <= tolerance + 1e-9 ? 'OK' : 'NOT GOOD') : '-';
+                                    statuses.push(status);
+                                    $(this).find('.qa-ag-diff').text(valid ? (Math.abs(diff) < 1e-9 ? 0 : diff).toFixed(2) : '');
+                                    $(this).find('.qa-row-status').text(valid ? (status === 'OK' ? 'Lulus' : 'Tidak Lulus') : '-');
+                                });
+                                qaSetCalculatedFinal(statuses.includes('-') ? '' : statuses.includes('NOT GOOD') ? 'NOT GOOD' : 'OK');
+                            };
+                            $('#tabel_input_kalibrasi').off('input.qaCalc change.qaCalc').on('input.qaCalc change.qaCalc','.qa-ag-result-row input',calculate);
+                            $('#qa_toleransi').off('input.qaAG change.qaAG').on('input.qaAG change.qaAG',calculate);
+                            $('#qa_jenis_laporan').val('periksa');
+                            calculate();
+                            return;
+                        }
                         if (format === 'AF') {
-                            ['#qa_resolusi', '#qa_toleransi', '#qa_ketidakpastian', '#qa_confidence'].forEach(x => qaCommonGroup(x).show());
+                            ['#qa_resolusi' , '#qa_toleransi', '#qa_ketidakpastian', '#qa_confidence'].forEach(x => qaCommonGroup(x).show());
                             $th.empty();
                             let html = '';
                             const unit = String(currentAlatData?.satuan || '').trim();
@@ -6851,6 +6966,12 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                     qaCollectUpdate = function(format) {
                         format = String(format || '').toUpperCase();
                         const rows = [];
+                        if (format === 'AG') {
+                            $('#tabel_input_kalibrasi .qa-ag-result-row').each(function(i) {
+                                rows.push(Object.assign({}, qaEditablePoints[i], {hasil:String($(this).find('[data-key="hasil"]').val() ?? '').trim(), selisih:$(this).find('.qa-ag-diff').text(), status:$(this).find('.qa-row-status').text() === 'Lulus' ? 'OK' : 'NOT GOOD'}));
+                            });
+                            return rows;
+                        }
                         if (format === 'AF') {
                             $('#tabel_input_kalibrasi .qa-af-result-row').each(function() {
                                 rows.push({hasil: String($(this).find('[data-key="hasil"]').val() ?? '').trim()});
@@ -7321,6 +7442,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
 
                     qaValidateUpdate = function(format, rows) {
                         format = String(format || '').toUpperCase();
+                        if (format === 'AG') return rows.length === qaEditablePoints.length && rows.length >= 2 && rows.every(r => Number.isFinite(qaAGNumber(r.hasil))) && Number.isFinite(qaAGTolerance($('#qa_toleransi').val()));
                         if (format === 'AF') {
                             return Array.isArray(rows) && rows.length === 4 && rows.every((row, i) => {
                                 const n = i === 3 ? qaAF.angle(row.hasil) : qaAF.number(row.hasil);
@@ -7596,6 +7718,8 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             Z: ['spesifikasi', 'resolusi', 'satuan', 'metode', 'standar', 'trace'],
                             AA: ['spesifikasi', 'resolusi', 'tol', 'metode', 'standar', 'trace'],
                             AB: ['spesifikasi', 'resolusi', 'tol', 'metode', 'standar', 'trace'],
+                            AG: ['spesifikasi', 'resolusi', 'tol', 'satuan', 'metode', 'standar', 'trace'],
+                            AC: ['spesifikasi', 'tol', 'metode', 'standar', 'trace'],
                             AD: ['spesifikasi', 'resolusi', 'tol', 'satuan', 'metode', 'standar', 'trace']
                         };
                         Object.assign(base, {
@@ -7652,6 +7776,7 @@ while ($r_seksi = mysqli_fetch_assoc($q_seksi)) {
                             BootstrapDialog.alert('Minimal ada satu konfigurasi standar untuk Format ' + format + '.');
                             return;
                         }
+                        if (format === 'AG' && (arr.some(r => !Number.isFinite(qaAGNumber(r.standar))) || !Number.isFinite(qaAGTolerance(base.tol)))) { BootstrapDialog.alert('Lengkapi nilai standar dan toleransi timer dengan angka valid.'); return; }
                         if (format === 'AF' && !qaAF.validStandards(arr)) {
                             BootstrapDialog.alert('Ada bagian standar Format AF yang belum diisi atau tidak valid. Lengkapi 3 standar PENGGARIS dan 1 standar SIKU sebelum melanjutkan.');
                             return;
